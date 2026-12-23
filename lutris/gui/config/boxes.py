@@ -192,6 +192,14 @@ class ConfigBox(AdvancedSettingsBox):
         if self._widget_generator:
             self._widget_generator.update_widgets()
 
+    def reload_option(self, option_key: str) -> None:
+        """Show an option's current value, after something other than its widget changed it."""
+        gen = self._widget_generator
+        if gen and option_key in gen.wrappers:
+            gen.generate_widget(gen.options[option_key], wrapper=gen.wrappers[option_key])
+            gen.reset_buttons[option_key].set_visible(option_key in gen.raw_config)
+            gen.update_widgets()
+
 
 class GameBox(ConfigBox):
     config_section = "game"
