@@ -11,6 +11,7 @@ from lutris.util import linux, system
 from lutris.util.display import DISPLAY_MANAGER, SCREEN_SAVER_INHIBITOR, is_compositing_enabled, is_display_x11
 from lutris.util.gamescope_options import get_custom_settings_warning
 from lutris.util.graphics.gpu import get_gpus
+from lutris.util.launch_string import split
 from lutris.util.sniper import get_sniper_run_command
 
 if TYPE_CHECKING:
@@ -103,6 +104,18 @@ def _is_cloud_sync_game(_option_key: str, config: "LutrisConfig") -> bool:
     return cast(str, config.game_level.get("service")) == "gog"
 
 
+def _is_gamescope_enabled(_option_key: str, config: "LutrisConfig") -> bool:
+    return bool(config.system_config.get("gamescope"))
+
+
+def _get_gamemode_warning(_option_key: str, config: "LutrisConfig") -> str | None:
+    prefix_command = config.system_config.get("prefix_command") or ""
+    if config.system_config.get("gamemode") and "gamemoderun" in split(prefix_command):
+        return _("<b>Warning</b> 'Command prefix' in the System options starts GameMode too. One of them is enough.")
+    return None
+
+
+# Those with a 'tool' are shown under Game Tools instead of System options
 system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     {
         "section": _("Lutris"),
@@ -169,10 +182,11 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "help": _("GPU to use to run games"),
     },
     {
-        "section": _("Display"),
+        "section": _("MangoHud"),
+        "tool": "mangohud",
         "option": "mangohud",
         "type": "bool",
-        "label": _("FPS counter (MangoHud)"),
+        "label": _("Enable MangoHud (FPS counter)"),
         "default": False,
         "condition": system.can_find_executable("mangohud"),
         "help": _("Display the game's FPS + other information. Requires MangoHud to be installed."),
@@ -256,6 +270,7 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope",
         "type": "bool",
         "label": _("Enable Gamescope"),
@@ -265,23 +280,27 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_hdr",
         "type": "bool",
         "label": _("Enable HDR (Experimental)"),
         "advanced": False,
         "default": False,
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": bool(system.can_find_executable("gamescope")),
         "help": _("Enable HDR for games that support it.\nRequires Plasma 6 and VK_hdr_layer."),
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_force_grab_cursor",
         "type": "bool",
         "label": _("Relative Mouse Mode"),
         "advanced": True,
         "default": False,
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": bool(system.can_find_executable("gamescope")),
         "help": _(
             "Always use relative mouse mode instead of flipping\n"
@@ -291,12 +310,14 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_output_res",
         "type": "choice_with_entry",
         "label": _("Output Resolution"),
         "choices": DISPLAY_MANAGER.get_resolutions,
         "advanced": True,
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _(
             "Set the resolution used by gamescope.\n"
@@ -307,16 +328,19 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_game_res",
         "type": "choice_with_entry",
         "label": _("Game Resolution"),
         "choices": DISPLAY_MANAGER.get_resolutions,
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _("Set the maximum resolution used by the game.\n\n<b>Custom Resolutions:</b> (width)x(height)"),
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_window_mode",
         "label": _("Window Mode"),
         "type": "choice",
@@ -327,16 +351,19 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         ),
         "default": "-f",
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _("Run gamescope in fullscreen, windowed or borderless mode\nToggle fullscreen : Super + F"),
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_fsr_sharpness",
         "label": _("FSR Level"),
         "advanced": True,
         "type": "string",
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _(
             "Use AMD FidelityFX™ Super Resolution 1.0 for upscaling.\nUpscaler sharpness from 0 (max) to 20 (min)."
@@ -344,22 +371,26 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_fps_limiter",
         "label": _("Framerate Limiter"),
         "advanced": False,
         "type": "string",
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _("Set a frame-rate limit for gamescope specified in frames per second."),
     },
     {
         "section": _("Gamescope"),
+        "tool": "gamescope",
         "option": "gamescope_flags",
         "label": _("Custom Settings"),
         "warning": get_custom_settings_warning,
         "advanced": True,
         "type": "string",
         "conditional_on": "gamescope",
+        "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _(
             "Set additional flags for gamescope (if available).\nSee 'gamescope --help' for a full list of options."
@@ -383,7 +414,9 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "help": _("Maximum number of CPU cores to be used, if 'Restrict number of cores used' is turned on."),
     },
     {
-        "section": _("CPU"),
+        "section": _("GameMode"),
+        "tool": "gamemode",
+        "warning": _get_gamemode_warning,
         "option": "gamemode",
         "type": "bool",
         "default": linux.LINUX_SYSTEM.gamemode_available(),

@@ -65,14 +65,21 @@ class TestFlagsBox(TestCase):
         self.assertEqual(self.box.raw_config, {"env:DXVK_HDR": True, "gamescope:--rt": True})
 
     def test_change_is_saved_where_lutris_keeps_it(self):
-        generator = self.box.get_widget_generator()
-        generator.on_changed("dxvk:dxvk.maxFrameRate", "60")
+        self.box.get_widget_generator().on_changed("dxvk:dxvk.maxFrameRate", "60")
         self.assertEqual(
             self.config.raw_system_config["env"],
             {"GAMEID": "umu-1", "DXVK_HDR": "1", "DXVK_CONFIG": "dxvk.maxFrameRate = 60"},
         )
-        generator.on_changed("gamescope:--rt", False)
-        self.assertNotIn("gamescope_flags", self.config.raw_system_config)
+
+    def test_flags_of_tools_are_not_here(self):
+        self.assertFalse([key for key in self.box.get_widget_generator().options if key.startswith("gamescope:")])
+
+    def test_dlss_swapper_overrules_flags(self):
+        key = "env:DXVK_NVAPI_DRS_NGX_DLSS_SR_OVERRIDE"
+        self.config.raw_system_config["prefix_command"] = "dlss-swapper"
+        self.config.update_cascaded_config()
+        with patch.object(flags_box, "get_missing", return_value=None):
+            self.assertIn("DLSS Swapper", flags_box._get_warning(key, self.config))
 
     def test_system_options_show_the_change(self):
         # Otherwise editing the table there would bring the old variables back
@@ -90,17 +97,6 @@ class TestFlagsBox(TestCase):
         self.assertFalse(self.is_shown("env:PROTON_LOG_DIR"))
         generator.on_changed("env:PROTON_LOG", True)
         self.assertTrue(self.is_shown("env:PROTON_LOG_DIR"))
-        self.assertFalse(self.is_shown("gamescope:--hdr-itm-enabled"))
-        self.config.raw_system_config["gamescope_hdr"] = True
-        self.config.update_cascaded_config()
-        generator.on_changed("gamescope:--hdr-itm-enabled", True)
-        self.assertTrue(self.is_shown("gamescope:--hdr-itm-sdr-nits"))
-        # What is set stays, with an explanation
-        self.config.raw_system_config["gamescope"] = False
-        self.config.update_cascaded_config()
-        self.box.update_widgets()
-        self.assertTrue(self.is_shown("gamescope:--rt"))
-        self.assertIn("Gamescope", flags_box._get_warning("gamescope:--rt", self.config))
 
     def test_search(self):
         self.box.advanced_visibility = False

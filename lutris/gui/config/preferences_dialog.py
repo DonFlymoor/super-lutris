@@ -11,6 +11,7 @@ from lutris.config import LutrisConfig
 from lutris.gui.config.accounts_box import AccountsBox
 from lutris.gui.config.boxes import SystemConfigBox
 from lutris.gui.config.game_common import GameDialogCommon
+from lutris.gui.config.game_tools_box import GameToolsBox
 from lutris.gui.config.preferences_box import InterfacePreferencesBox
 from lutris.gui.config.runners_box import RunnersBox
 from lutris.gui.config.services_box import ServicesBox
@@ -41,6 +42,7 @@ class PreferencesDialog(GameDialogCommon):
         sidebar.add(self.get_sidebar_button("sysinfo-stack", C_("preferences", "System"), "computer-symbolic"))
         sidebar.add(self.get_sidebar_button("storage-stack", _("Storage"), "drive-harddisk-symbolic"))
         sidebar.add(self.get_sidebar_button("system-stack", _("Global options"), "emblem-system-symbolic"))
+        sidebar.add(self.get_sidebar_button("tools-stack", _("Game Tools"), "applications-games-symbolic"))
         hbox.pack_start(sidebar, False, False, 0)
         self.stack = Gtk.Stack(visible=True)
         self.stack.set_vhomogeneous(False)
@@ -78,6 +80,12 @@ class PreferencesDialog(GameDialogCommon):
         self.page_generators["system-stack"] = self.system_box.generate_widgets
         self.stack.add_named(self.build_scrolled_window(self.system_box), "system-stack")
 
+        self.tools_box = GameToolsBox(
+            self.config_level, self.lutris_config, self.system_box.reload_option, visible=True
+        )
+        self.page_generators["tools-stack"] = self.tools_box.generate_widgets
+        self.stack.add_named(self.build_scrolled_window(self.tools_box), "tools-stack")
+
     def on_sidebar_activated(self, _listbox, row):
         stack_id = row.get_children()[0].stack_id
 
@@ -86,11 +94,13 @@ class PreferencesDialog(GameDialogCommon):
         if generator:
             del self.page_generators[stack_id]
             generator()
+        elif stack_id == "tools-stack":
+            self.tools_box.update_widgets()
 
-        show_actions = stack_id == "system-stack"
+        show_actions = stack_id in ("system-stack", "tools-stack")
         self.set_header_bar_widgets_visibility(show_actions)
 
-        if stack_id == "system-stack":
+        if show_actions:
             self.set_search_entry_visibility(True)
         elif stack_id == "runners-stack":
             tooltip_markup = """

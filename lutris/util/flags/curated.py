@@ -27,6 +27,7 @@ BASIC = {
     "DXVK_NVAPI_DRS_NGX_DLSS_SR_OVERRIDE", "DXVK_NVAPI_DRS_NGX_DLSS_SR_OVERRIDE_RENDER_PRESET_SELECTION",
     "DXVK_NVAPI_DRS_NGX_DLSS_RR_OVERRIDE", "DXVK_NVAPI_DRS_NGX_DLSS_FG_OVERRIDE",
     "NVPRESENT_ENABLE_SMOOTH_MOTION", "MESA_SHADER_CACHE_MAX_SIZE", "MESA_VK_WSI_PRESENT_MODE", "RADV_PERFTEST",
+    "preset", "MANGOHUD_CONFIGFILE", "ENABLE_VKBASALT", "VKBASALT_CONFIG_FILE",
     "fps_limit", "fps_limit_method", "vsync", "SDL_VIDEODRIVER", "SDL_VIDEO_DRIVER", "QT_QPA_PLATFORM", "GDK_BACKEND",
 }  # fmt: skip
 
@@ -127,6 +128,7 @@ CHOICES = {
     # Mesa docs/envvars.rst
     "MESA_VK_WSI_PRESENT_MODE": _same("fifo", "relaxed", "mailbox", "immediate"),
     # MangoHud README
+    "preset": (("Nothing", "0"), ("Only FPS", "1"), ("Horizontal bar", "2"), ("Extended", "3"), ("Detailed", "4")),
     "fps_limit_method": _same("late", "early"),
     "vsync": (("Adaptive", "0"), ("Off", "1"), ("Mailbox", "2"), ("On", "3")),
     # NVIDIA driver README, chapter 11
@@ -155,7 +157,18 @@ HELP = {
 }
 
 _NVIDIA_README = " (NVIDIA driver README)"
+# These belong to a tool, whatever component reads them
+LAYER_OF = {"ENABLE_VKBASALT": "vkbasalt"}
+
 EXTRA = [
+    # vkBasalt README and vkBasalt.json
+    _extra("vkbasalt", "env", "ENABLE_VKBASALT", "bool", "Applies effects such as sharpening, antialiasing or ReShade "
+           "shaders to Vulkan games, which includes DXVK and VKD3D-Proton. The Home key turns them on and off."),
+    _extra("vkbasalt", "env", "VKBASALT_CONFIG_FILE", "file", "The vkBasalt.conf to use for this game, with the "
+           "effects and their settings."),
+    # MangoHud README
+    _extra("mangohud", "env", "MANGOHUD_CONFIGFILE", "file", "The MangoHud.conf to use for this game."),
+    _extra("mangohud", "mangohud", "preset", "string", "How much MangoHud shows."),
     # proton-ge-custom README
     _extra("proton", "env", "WINE_FULLSCREEN_FSR_STRENGTH", "string", "Sharpening for 'Enable AMD FidelityFX Super "
            "Resolution', 0 to 5. 0 is the sharpest."),

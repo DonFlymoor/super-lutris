@@ -261,6 +261,7 @@ class SystemConfigBox(ConfigBox):
             self.options = sysoptions.with_runner_overrides(runner_slug)
         else:
             self.options = sysoptions.system_options
+        self.options = [option for option in self.options if "tool" not in option]
 
         if lutris_config.game_config_id and runner_slug:
             self.generate_top_info_box(

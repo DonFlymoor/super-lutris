@@ -84,7 +84,10 @@ def _amd_or_optiscaler(situation: Situation) -> bool:
 # (layer or "", pattern for the name, what is needed, check). All that fit a flag have to be met.
 RULES: list[tuple[str, str, str, Check]] = [
     ("gamescope", "", _("Gamescope"), lambda s: s.gamescope),
-    ("mangohud", "", _("MangoHud, without gamescope"), lambda s: s.mangohud and not s.gamescope),
+    ("mangohud", "", _("MangoHud"), lambda s: s.mangohud),
+    # In gamescope, Lutris uses MangoHud's separate overlay, which can't change how the game runs
+    ("mangohud", "^(fps_limit|vsync|gl_vsync|af$|picmip)", _("gamescope to be off"), lambda s: not s.gamescope),
+    ("vkbasalt", "^VKBASALT_", _("vkBasalt"), lambda s: s.is_set("ENABLE_VKBASALT")),
     ("nvidia", "", _("an NVIDIA GPU"), lambda s: s.gpu == "nvidia"),
     ("mesa", "", _("a GPU that uses Mesa"), lambda s: s.gpu != "nvidia"),
     ("mesa", "^RADV_|^ACO_", _("an AMD GPU"), lambda s: s.gpu == "amdgpu"),

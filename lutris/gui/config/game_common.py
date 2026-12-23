@@ -14,6 +14,7 @@ from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import GameBox, RunnerBox, SystemConfigBox
 from lutris.gui.config.flags_box import FlagsBox
 from lutris.gui.config.game_info_box import GameInfoBox
+from lutris.gui.config.game_tools_box import GameToolsBox
 from lutris.gui.config.launch_args_box import LaunchArgsBox
 from lutris.gui.config.steam_box import SteamBox, restart_steam_and_apply
 from lutris.gui.config.widget_generator import WidgetWarningMessageBox
@@ -60,6 +61,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.header_bar_widgets = []
         self.game_box = None
         self.system_box: SystemConfigBox = None
+        self.tools_box: GameToolsBox = None
         self.flags_box: FlagsBox = None
         self.launch_args_box: LaunchArgsBox = None
         self.steam_box: SteamBox = None
@@ -105,6 +107,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_tools_tab()
         self._build_launch_args_tab()
         self._build_steam_tab()
         self._build_flags_tab()
@@ -218,6 +221,12 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
     def _build_system_tab(self) -> None:
         self.system_box = self._build_options_tab(
             _("System options"), lambda: SystemConfigBox(self.config_level, self.lutris_config)
+        )
+
+    def _build_tools_tab(self) -> None:
+        self.tools_box = self._build_options_tab(
+            _("Game Tools"),
+            lambda: GameToolsBox(self.config_level, self.lutris_config, self.system_box.reload_option),
         )
 
     def _build_launch_args_tab(self) -> None:
@@ -355,6 +364,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if self.info_box:
             self.info_box.advanced_visibility = value
         self.system_box.advanced_visibility = value
+        if self.tools_box:
+            self.tools_box.advanced_visibility = value
         if self.runner_box:
             self.runner_box.advanced_visibility = value
         if self.game_box:
@@ -365,6 +376,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
     def _set_filter(self, value: str) -> None:
         if self.system_box:
             self.system_box.filter = value
+        if self.tools_box:
+            self.tools_box.filter = value
         if self.runner_box:
             self.runner_box.filter = value
         if self.game_box:
@@ -426,6 +439,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_tools_tab()
         self._build_launch_args_tab()
         self._build_steam_tab()
         self._build_flags_tab()

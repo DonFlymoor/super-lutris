@@ -68,7 +68,7 @@ def _make_flag(entry: dict) -> Flag:
     name = entry["name"]
     families = entry.get("families") or {}
     return Flag(
-        layer=entry["layer"],
+        layer=curated.LAYER_OF.get(name, entry["layer"]),
         target=entry["target"],
         name=name,
         type=curated.TYPES.get(name, entry["type"]),
