@@ -72,6 +72,8 @@ packages = [
     "lutris.util.graphics",
     "lutris.util.mame",
     "lutris.util.retroarch",
+    "lutris.util.shaderdeck",
+    "lutris.util.shaderdeck.resources",
     "lutris.util.steam",
     "lutris.util.steam.vdf",
     "lutris.util.ubisoft",
@@ -80,6 +82,7 @@ packages = [
 
 [tool.setuptools.package-data]
 "lutris.util.flags" = ["data.json"]
+"lutris.util.shaderdeck.resources" = ["*.json"]
 
 [dependency-groups]
 dev = [

@@ -17,8 +17,9 @@ from lutris.util import extended_config, launch_string, system
 from lutris.util.flags.values import get_environment
 from lutris.util.game_tools import get_wrappers
 from lutris.util.launch_args import quote_env
-from lutris.util.launch_string import LaunchString
+from lutris.util.launch_string import DLL_OVERRIDES, LaunchString
 from lutris.util.linux import LINUX_SYSTEM
+from lutris.util.reshade import get_dll_overrides
 from lutris.util.steam import launch_settings
 
 
@@ -26,10 +27,19 @@ def is_managed(extended: dict[str, Any]) -> bool:
     return bool((extended.get("steam") or {}).get("manage"))
 
 
+def adds_options(config: LutrisConfig) -> bool:
+    return is_managed(config.extended) or bool(get_dll_overrides(config))
+
+
 def get_lutris_options(config: LutrisConfig) -> LaunchString:
-    """The game's options in Lutris, as launch options for Steam"""
+    """The game's options in Lutris, as launch options for Steam. ReShade needs its DLL override in any case."""
     system_config = config.system_config
-    env = get_environment(system_config)
+    env = get_environment(system_config) if is_managed(config.extended) else {}
+    overrides = ["%s=%s" % item for item in get_dll_overrides(config).items()]
+    if overrides:
+        env[DLL_OVERRIDES] = ";".join(filter(None, [env.get(DLL_OVERRIDES), *overrides]))
+    if not is_managed(config.extended):
+        return LaunchString(quote_env(env))
     command = [launch_string.COMMAND]
     mangohud, _mangohud_env = get_mangohud_conf(system_config)
     command = (mangohud or []) + command
@@ -52,7 +62,7 @@ def get_own_options(config: LutrisConfig, current: str) -> LaunchString:
 
 def get_wanted_options(config: LutrisConfig, current: str) -> str:
     own = get_own_options(config, current)
-    if not is_managed(config.extended):
+    if not adds_options(config):
         return str(own)
     return str(launch_string.merge(own, get_additions(config, current)))
 
@@ -65,12 +75,12 @@ def apply(appid: str, config: LutrisConfig, steam_is_running: bool) -> None:
     """Write to Steam's settings what the game's configuration asks for. Raises SteamRunningError, and
     leaves it for the next start, if something has to change while Steam is running."""
     steam = dict(config.extended.get("steam") or {})
-    if not steam:
+    if not steam and not adds_options(config):
         return  # never touched
     current = launch_settings.get_launch_options(appid)
-    touches_options = is_managed(config.extended) or steam.get("applied")
+    touches_options = adds_options(config) or steam.get("applied")
     wanted = get_wanted_options(config, current) if touches_options else None
-    applied = str(get_additions(config, current)) if is_managed(config.extended) else ""
+    applied = str(get_additions(config, current)) if adds_options(config) else ""
     try:
         launch_settings.save(appid, wanted, steam.get("compat_tool"), steam_is_running)
     except launch_settings.SteamRunningError:

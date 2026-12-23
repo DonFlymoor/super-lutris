@@ -9,6 +9,7 @@ import shlex
 from dataclasses import dataclass, field
 
 COMMAND = "%command%"
+DLL_OVERRIDES = "WINEDLLOVERRIDES"
 _TOKEN = re.compile(r"""(?:[^\s"'\\]|\\.|"(?:\\.|[^"\\])*"|'[^']*'|["'\\])+""", re.S)
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 
@@ -73,10 +74,28 @@ def _names(env: list[str]) -> set[str]:
     return {token.partition("=")[0] for token in env}
 
 
+def _split_overrides(token: str) -> list[str]:
+    """The parts of a WINEDLLOVERRIDES=... token, or nothing if it is another variable"""
+    name, _equals, value = unquote(token).partition("=")
+    return [part for part in value.split(";") if part] if name == DLL_OVERRIDES else []
+
+
+def _join_overrides(parts: list[str]) -> list[str]:
+    return ["%s=%s" % (DLL_OVERRIDES, shlex.quote(";".join(parts)))] if parts else []
+
+
 def without(own: LaunchString, applied: LaunchString) -> LaunchString:
     """What is left of the options in Steam without what Lutris put there earlier"""
+    applied_overrides = [part for token in applied.env for part in _split_overrides(token)]
+    env = []
+    for token in own.env:
+        overrides = _split_overrides(token)
+        if applied_overrides and overrides:  # these are combined, so only take out Lutris' own
+            env += _join_overrides([part for part in overrides if part not in applied_overrides])
+        elif token not in applied.env:
+            env.append(token)
     return LaunchString(
-        [token for token in own.env if token not in applied.env],
+        env,
         remove_sequence(own.wrapper, applied.wrapper),
         remove_sequence(own.args, applied.args),
     )
@@ -95,10 +114,15 @@ def get_additions(own: LaunchString, added: LaunchString) -> LaunchString:
 
 
 def merge(own: LaunchString, additions: LaunchString) -> LaunchString:
-    """Combine them. A variable that both set gets Lutris' value."""
+    """Combine them. A variable that both set gets Lutris' value, but DLL overrides are added up."""
     names = _names(additions.env)
+    env = [token for token in own.env if token.partition("=")[0] not in names]
+    for token in additions.env:
+        overrides = _split_overrides(token)
+        own_overrides = [part for other in own.env for part in _split_overrides(other) if part not in overrides]
+        env += _join_overrides(own_overrides + overrides) if overrides else [token]
     return LaunchString(
-        [token for token in own.env if token.partition("=")[0] not in names] + additions.env,
+        env,
         additions.wrapper + own.wrapper,
         own.args + additions.args,
     )

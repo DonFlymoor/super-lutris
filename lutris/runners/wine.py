@@ -40,7 +40,7 @@ from lutris.runners.commands.wine import (  # noqa: F401 pylint: disable=unused-
     winetricks,
 )
 from lutris.runners.runner import RunDataDict, Runner
-from lutris.util import extended_config, system
+from lutris.util import extended_config, reshade, system
 from lutris.util.display import DISPLAY_MANAGER, get_default_dpi, is_display_x11
 from lutris.util.graphics import drivers, vkquery
 from lutris.util.http import HTTPError
@@ -1549,6 +1549,9 @@ class wine(Runner):
 
         for dll_manager in self.get_dll_managers(enabled_only=True):
             self.dll_overrides.update(dll_manager.get_enabling_dll_overrides())
+
+        if self.has_explicit_config:
+            self.dll_overrides.update(reshade.get_dll_overrides(self.config))
 
         overrides = self.get_dll_overrides()
         if overrides:
