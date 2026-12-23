@@ -302,8 +302,12 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
     def _install_reshade(self) -> None:
         """Make the game's folder match what was saved"""
         name = self.game.name
+        config, is_steam = self.lutris_config, self.runner_name == "steam"
+        proxy = reshade.get_wanted(config).get("proxy")
 
         def on_installed(_result: None, error: Exception | None) -> None:
+            if is_steam and reshade.get_wanted(config).get("proxy") != proxy:
+                update_steam_overrides(config)
             if error:
                 ErrorDialog(error, message_markup=_("ReShade for %s") % escape(name))
             else:
@@ -578,6 +582,18 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.destroy()
         self.saved = True
         return True  # stop signal propagation
+
+
+def update_steam_overrides(config: LutrisConfig) -> None:
+    """ReShade went in as another DLL than the one Steam was given before the install: give Steam that one.
+    If Steam is running, it is handed over at the next start from Lutris."""
+    appid = str(config.game_config.get("appid") or "")
+    try:
+        managed_launch.apply(appid, config, steam_is_running())
+    except SteamRunningError:
+        logger.info("ReShade's DLL override for Steam game %s is set at its next start", appid)
+    except SteamConfigError as ex:
+        logger.warning("Can't give Steam ReShade's DLL override for %s: %s", appid, ex)
 
 
 class RunnerMessageBox(WidgetWarningMessageBox):

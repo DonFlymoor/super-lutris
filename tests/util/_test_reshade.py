@@ -2,10 +2,12 @@ import os
 import struct
 import zipfile
 from pathlib import Path
+from unittest import TestCase
 from unittest.mock import patch
 
 from lutris import settings
 from lutris.config import LutrisConfig
+from lutris.runners import import_runner
 from lutris.util import launch_string, reshade
 from lutris.util.shaderdeck.installer import InstallError
 from lutris.util.shaderdeck.models import RenoDxMod
@@ -184,6 +186,68 @@ class TestReshade(ConfigCase):
         self.assertIn("Test/Binaries/Win64/dxgi.dll", self.files())
         self.assertNotIn("dxgi.dll", self.files())
 
+    def test_settings_go_with_reshade_to_another_program(self):
+        preset = Path(self.folder.name) / "My preset.ini"
+        preset.write_text("Techniques=")
+        self.sync(enabled=True, preset=str(preset))
+        make_exe(self.game_dir / "Other/Other.exe")
+        self.sync(exe=str(self.game_dir / "Other/Other.exe"))
+        self.assertIn("My preset.ini", (self.game_dir / "Other/ReShade.ini").read_text())
+        self.sync(preset="")  # no ReShade.ini backup is needed for this
+        self.assertNotIn("My preset.ini", (self.game_dir / "Other/ReShade.ini").read_text())
+
+    def test_update_keeps_to_the_program_it_was_installed_for(self):
+        self.sync(enabled=True)
+        make_exe(self.game_dir / "Test/Binaries/Win64/Test-Win64-Shipping.exe")  # now that one would be picked
+        self.versions.append("6.10.0")
+        self.assertEqual(reshade.update(self.config, "Test Game"), ["ReShade 6.10.0"])
+        self.assertIn(b"6.10.0", (self.game_dir / "dxgi.dll").read_bytes())
+
+    def test_daily_update_goes_on_after_an_unexpected_error(self):
+        stored, updated = {}, []
+        self.patch(settings, "read_setting", lambda key: stored.get(key))
+        self.patch(settings, "write_setting", stored.__setitem__)
+        games = [{"runner": "wine", "configpath": name, "name": name} for name in ("bad-1", "good-1")]
+        self.patch(reshade, "get_games", lambda **_: games)
+        self.patch(reshade.extended_config, "load", lambda _path: {"reshade": {"installed": "x"}})
+
+        def update(config, name):
+            if name == "bad-1":
+                raise KeyError("old-pack")
+            updated.append(name)
+            return []
+
+        self.patch(reshade, "update", update)
+        with self.assertLogs(reshade.logger, "ERROR"):
+            reshade.update_all()
+        self.assertEqual(updated, ["good-1"])
+        self.assertIn("reshade_last_update", stored)
+
+    def test_unknown_shader_pack_is_removed(self):
+        self.sync(enabled=True, **{"shaders:meteor": True})
+        install = self.services.store.get(self.wanted["installed"])
+        install.shader_packs["old-pack"] = "a" * 40  # from another ShaderDeck
+        self.services.store.save(install)
+        self.sync(**{"shaders:meteor": False})
+        self.assertFalse(self.services.store.get(self.wanted["installed"]).shader_packs)
+
+    def test_program_reshade_doesnt_support(self):
+        exe = self.game_dir / "Test.exe"
+        exe.write_bytes(exe.read_bytes().replace(b"PE\0\0\x64\x86", b"PE\0\0\x64\xaa"))  # ARM64
+        with self.assertRaises(InstallError):
+            reshade.inspect(self.config, "Test Game")
+
+    def test_game_in_a_wine_prefix(self):
+        drive = Path(self.folder.name) / "prefix/drive_c"
+        game = drive / "Program Files/Test/bin/Test.exe"
+        make_exe(game)
+        (drive / "Program Files/Other/EasyAntiCheat").mkdir(parents=True)  # another game's
+        make_exe(drive / "windows/system32/notepad.exe")
+        self.config.game_config["exe"] = str(game)
+        self.patch(import_runner("wine"), "game_path", property(lambda _self: str(drive.parent)))
+        self.assertEqual(reshade.get_game(self.config, "Test Game").install_dir, drive / "Program Files/Test")
+        self.assertEqual(reshade.inspect(self.config, "Test Game").anticheat, "")
+
     def test_batch_file_is_not_the_program(self):
         self.config.game_config["exe"] = str(self.game_dir / "start.bat")
         (self.game_dir / "start.bat").write_text("")
@@ -213,6 +277,23 @@ class TestSteamOverrides(ConfigCase):
         config = self.make_config()
         config.extended["steam"] = {"applied": "WINEDLLOVERRIDES=dxgi=n,b %command%"}
         self.assertEqual(managed_launch.get_wanted_options(config, "WINEDLLOVERRIDES=dxgi=n,b %command%"), "")
+
+
+class TestFolderInPrefix(TestCase):
+    def test_folder(self):
+        for exe, folder in (
+            ("/p/drive_c/Program Files/Foo/bin/foo.exe", "/p/drive_c/Program Files/Foo"),
+            ("/p/drive_c/Program Files (x86)/Foo/foo.exe", "/p/drive_c/Program Files (x86)/Foo"),
+            ("/p/drive_c/Foo/foo.exe", "/p/drive_c/Foo"),
+            (
+                "/p/drive_c/users/me/AppData/Local/Programs/Foo/a/foo.exe",
+                "/p/drive_c/users/me/AppData/Local/Programs/Foo",
+            ),
+            ("/p/drive_c/Program Files/foo.exe", "/p/drive_c/Program Files"),
+            ("/p/drive_c/foo.exe", "/p/drive_c"),
+            ("/games/Foo/foo.exe", ""),
+        ):
+            self.assertEqual(reshade.get_folder_in_prefix(exe), folder)
 
 
 class TestAntiCheats(ConfigCase):

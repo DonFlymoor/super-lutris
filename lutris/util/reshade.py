@@ -14,6 +14,7 @@ What the user wants is in the game's extended configuration, under 'reshade'; sy
 import json
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -27,7 +28,7 @@ from lutris import settings
 from lutris.config import LutrisConfig
 from lutris.database.games import get_games
 from lutris.runners import import_runner
-from lutris.util import cache_single, extended_config, system
+from lutris.util import extended_config, system
 from lutris.util.log import logger
 from lutris.util.shaderdeck import net, updates
 from lutris.util.shaderdeck.addons import Addon, AddonService
@@ -86,9 +87,24 @@ class Services:
         self.manifests = ManifestService(cache)
 
 
-@cache_single
+_services: Services | None = None
+_services_lock = threading.Lock()
+# sync() and update() of one game take turns: the save, "Update now" and the daily update run in threads of their own
+_game_locks: dict[str, threading.Lock] = {}
+
+
 def get_services() -> Services:
-    return Services()
+    """The one Services, even when threads ask for it at the same time, so that they share its store's lock"""
+    global _services
+    with _services_lock:
+        if _services is None:
+            _services = Services()
+        return _services
+
+
+def _game_lock(config: LutrisConfig) -> threading.Lock:
+    with _services_lock:
+        return _game_locks.setdefault(config.game_config_id or "", threading.Lock())
 
 
 def get_wanted(config: LutrisConfig) -> dict[str, Any]:
@@ -103,21 +119,61 @@ def get_dll_overrides(config: LutrisConfig) -> dict[str, str]:
     return {os.path.splitext(dll)[0]: "n,b" for dll in (wanted.get("proxy") or DEFAULT_PROXY, COMPILER)}
 
 
-def get_game(config: LutrisConfig, name: str) -> Game | None:
-    """Find the game's folder and the program that draws it, or None if there is no Windows program"""
+# Folders in a Wine prefix that hold games, rather than being a game's own
+CONTAINERS = {
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "games",
+    "gog games",
+    "users",
+    "appdata",
+    "local",
+    "roaming",
+    "programs",
+    "desktop",
+    "documents",
+    "my documents",
+}
+
+
+def get_folder_in_prefix(start: str) -> str:
+    """The game's own folder for a program in a Wine prefix's drive_c, or an empty string. Lutris often has
+    the prefix as the game's folder, which also holds Windows and maybe other games."""
+    parts = Path(start).parts
+    drive = next((index for index in range(len(parts) - 1, -1, -1) if parts[index].lower() == "drive_c"), None)
+    if drive is None:
+        return ""
+    inside = parts[drive + 1 : -1]  # the folders between drive_c and the program
+    depth, previous = 1, ""
+    for part in inside:
+        if part.lower() not in CONTAINERS and previous != "users":  # the folder after users is a user's name
+            break
+        depth, previous = depth + 1, part.lower()
+    if not inside or depth > len(inside):
+        return os.path.dirname(start)
+    return str(Path(*parts[: drive + 1 + depth]))
+
+
+def get_game(config: LutrisConfig, name: str, exe: str | None = None) -> Game | None:
+    """Find the game's folder and the program that draws it, or None if there is no Windows program.
+    exe is the program to use, if it is still there."""
     runner = import_runner(config.runner_slug)(config)
     folder, start, prefix = runner.game_path, "", ""
     if config.runner_slug == "wine":
         start, prefix = runner.game_exe or "", runner.prefix_path or ""
         if start and not (folder and Path(start).is_relative_to(folder)):
             folder = os.path.dirname(start)
+        own = get_folder_in_prefix(start) if start else ""
+        if own and folder and Path(own).is_relative_to(folder) and own != os.path.normpath(folder):
+            folder = own
     elif folder and runner.appid:
         prefix = os.path.join(folder, "../../compatdata", str(runner.appid), "pfx")
     if not folder or not os.path.isdir(folder):
         return None
     install_dir = Path(folder)
     executables = find_windows_executables(install_dir)
-    chosen = get_wanted(config).get("exe")
+    chosen = exe if exe and os.path.isfile(exe) else get_wanted(config).get("exe")
     current = Path(start) if start.lower().endswith(".exe") and os.path.isfile(start) else None
     if chosen and os.path.isfile(chosen):
         executable = Path(chosen)
@@ -187,10 +243,11 @@ class Info:
         return get_services().store.get(self.game.id)
 
 
-def inspect(config: LutrisConfig, name: str) -> Info | None:
+def inspect(config: LutrisConfig, name: str, exe: str | None = None) -> Info | None:
+    """Raises InstallError if the program isn't one ReShade can be installed for"""
     services = get_services()
     services.rules.fetch()
-    game = get_game(config, name)
+    game = get_game(config, name, exe)
     if not game or not game.executable:
         return None
     rules = services.rules.current.lookup(name)
@@ -211,7 +268,7 @@ def inspect(config: LutrisConfig, name: str) -> Info | None:
     if not proxy and compatibility.get("RenderApi"):
         api = compatibility["RenderApi"]
         proxy = {"D3D9": "d3d9.dll", "OpenGL": "opengl32.dll", "Vulkan": "vulkan-1.dll"}.get(api)
-    return Info(
+    info = Info(
         game=game,
         rules=rules,
         mod=updates.resolve_renodx(manifest, game, mods, rules),
@@ -221,6 +278,8 @@ def inspect(config: LutrisConfig, name: str) -> Info | None:
         addons=services.addons.catalog(),
         peak=get_peak_nits(),
     )
+    _ = info.bits  # read here, in the thread, as the tab needs it and the program may not be one ReShade supports
+    return info
 
 
 def get_peak_nits() -> int | None:
@@ -289,12 +348,18 @@ def _sync_shaders(game: Game, wanted: dict[str, Any]) -> None:
     install = services.store.get(game.id)
     present = set(install.shader_packs) if install else set()
     # Those that others need go last
-    for pack in sorted(present - needed, key=lambda name: (name == STANDARD_PACK, not PACKS_BY_ID[name].requires)):
+    for pack in sorted(present - needed, key=lambda name: (name == STANDARD_PACK, not _requires(name), name)):
         services.shaders.remove(game, pack)
     for pack in sorted(needed - present):
         current = services.store.get(game.id)
         if current and pack not in current.shader_packs:  # it can have come with another one
             services.shaders.install(game, PACKS_BY_ID[pack])
+
+
+def _requires(pack: str) -> tuple[str, ...]:
+    """What a pack needs. A pack this version doesn't know, say from a ShaderDeck of its own, needs nothing."""
+    known = PACKS_BY_ID.get(pack)
+    return tuple(known.requires) if known else ()
 
 
 def _sync_addons(info: Info, wanted: dict[str, Any]) -> None:
@@ -343,6 +408,11 @@ def get_settings_path(game: Game) -> Path:
 
 def sync(config: LutrisConfig, name: str) -> None:
     """Make the game's folder match its configuration. Raises InstallError or OSError. Call this from a thread."""
+    with _game_lock(config):
+        _sync(config, name)
+
+
+def _sync(config: LutrisConfig, name: str) -> None:
     wanted = config.extended.get("reshade")
     if not wanted:
         return
@@ -363,6 +433,9 @@ def sync(config: LutrisConfig, name: str) -> None:
             raise InstallError(_("This game doesn't work with the ReShade that supports add-ons"))
         if installed and installed != info.game.id:
             _remove(installed)
+            # The new folder has ReShade's own settings: apply the user's again
+            for key in ("installed", "applied_settings_file", "applied_preset"):
+                wanted.pop(key, None)
         wanted["proxy"] = wanted.get("api") or info.proxy
         if not info.install or updates.installed_proxy(info.install) != wanted["proxy"]:
             _install_reshade(info, wanted["proxy"])
@@ -383,8 +456,17 @@ def sync(config: LutrisConfig, name: str) -> None:
 
 def update(config: LutrisConfig, name: str) -> list[str]:
     """Update what is installed for a game. Returns the names of what changed. Call this from a thread."""
+    with _game_lock(config):
+        return _update(config, name)
+
+
+def _update(config: LutrisConfig, name: str) -> list[str]:
     services = get_services()
-    info = inspect(config, name)
+    # What was installed, even if another program would be picked now
+    installed = get_wanted(config).get("installed")
+    info = inspect(config, name, installed)
+    if installed and info and info.game.id != installed:
+        logger.warning("ReShade was installed for %s, which is no longer there", installed)
     install = info.install if info else None
     if not info or not install or not install.reshade_version:
         return []
@@ -414,15 +496,19 @@ def update_all() -> None:
     """Update the games that want it, at most once a day. Call this from a thread."""
     if time.time() - float(settings.read_setting("reshade_last_update") or 0) < UPDATE_INTERVAL:
         return
-    for game in get_games(filters={"installed": 1}):
-        if game["runner"] not in RUNNERS or not game["configpath"]:
-            continue
-        wanted = extended_config.load(game["configpath"]).get("reshade") or {}
-        if not wanted.get("installed") or not wanted.get("auto_update", True):
-            continue
-        try:
-            changed = update(LutrisConfig(game["runner"], game["configpath"]), game["name"])
-            logger.info("ReShade for %s: %s", game["name"], ", ".join(changed) or "up to date")
-        except (InstallError, OSError) as ex:
-            logger.warning("Can't update ReShade for %s: %s", game["name"], ex)
-    settings.write_setting("reshade_last_update", str(int(time.time())))
+    try:
+        for game in get_games(filters={"installed": 1}):
+            if game["runner"] not in RUNNERS or not game["configpath"]:
+                continue
+            try:
+                wanted = extended_config.load(game["configpath"]).get("reshade") or {}
+                if not wanted.get("installed") or not wanted.get("auto_update", True):
+                    continue
+                changed = update(LutrisConfig(game["runner"], game["configpath"]), game["name"])
+                logger.info("ReShade for %s: %s", game["name"], ", ".join(changed) or "up to date")
+            except (InstallError, OSError) as ex:
+                logger.warning("Can't update ReShade for %s: %s", game["name"], ex)
+            except Exception as ex:  # one game mustn't keep the others from their update
+                logger.exception("Can't update ReShade for %s: %s", game["name"], ex)
+    finally:
+        settings.write_setting("reshade_last_update", str(int(time.time())))

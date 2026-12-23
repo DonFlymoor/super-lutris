@@ -212,6 +212,20 @@ class TestManagedLaunch(ConfigCase):
         self.assertIn("DXVK_HDR=1", launch_settings.get_launch_options("10"))
         self.assertNotIn("pending", extended_config.load("test-1")["steam"])
 
+    def test_reshade_turned_off_while_steam_runs(self):
+        self.config.extended["reshade"] = {"enabled": True, "proxy": "dxgi.dll"}
+        managed_launch.apply("10", self.config, False)
+        self.assertIn("dxgi=n,b", launch_settings.get_launch_options("10"))
+        self.config.extended["reshade"]["enabled"] = False
+        with self.assertRaises(launch_settings.SteamRunningError):
+            managed_launch.apply("10", self.config, True)
+        self.config.extended = extended_config.load("test-1")
+        self.assertFalse(managed_launch.adds_options(self.config))
+        self.assertTrue(managed_launch.needs_apply(self.config))  # so the next start takes the override back
+        managed_launch.apply("10", self.config, False)
+        self.assertEqual(launch_settings.get_launch_options("10"), 'A="x,y" %command%')
+        self.assertFalse(managed_launch.needs_apply(self.config))
+
     def test_a_wrapper_in_steam_is_not_doubled(self):
         own = launch_string.parse("mangohud gamescope -f -- %command%")
         added = launch_string.parse("gamescope -W 1 -- mangohud other %command%")

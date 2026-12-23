@@ -31,6 +31,12 @@ def adds_options(config: LutrisConfig) -> bool:
     return is_managed(config.extended) or bool(get_dll_overrides(config))
 
 
+def needs_apply(config: LutrisConfig) -> bool:
+    """Whether the launch has to hand options to Steam: those Lutris adds, or a change that waited for Steam
+    to be closed, which can also be taking back what Lutris added"""
+    return adds_options(config) or bool((config.extended.get("steam") or {}).get("pending"))
+
+
 def get_lutris_options(config: LutrisConfig) -> LaunchString:
     """The game's options in Lutris, as launch options for Steam. ReShade needs its DLL override in any case."""
     system_config = config.system_config

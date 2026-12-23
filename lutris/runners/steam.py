@@ -344,7 +344,7 @@ class steam(Runner):
         self._reaper_pids_cache = []
         self._reaper_pids_cache_at = 0.0
         game_args = self.game_config.get("args") or ""
-        if self.config and managed_launch.adds_options(self.config):
+        if self.config and managed_launch.needs_apply(self.config):
             remaining_args = self._apply_managed_options(game_args)
             if managed_launch.is_managed(self.config.extended):
                 game_args = remaining_args
