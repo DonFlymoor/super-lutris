@@ -25,11 +25,9 @@ game, except the ReShade tab with a DX11 test program. Expect bugs.
 AI disclosure
 -------------
 
-The changes in this fork (code, tests and documentation) were written with AI
-assistance, using Anthropic's Claude through Claude Code, under the direction
-of the fork's maintainer. Review them with that in mind before relying on
-them. Upstream Lutris code is unchanged except where this fork modifies it,
-and every change is visible in the git history from the ``v0.5.23`` tag.
+The changes in this fork (code, tests and documentation) were written entirely
+by Claude Opus 5.6, under my direction, because I don't have the capacity to do
+it myself. Someone more capable can take this idea and make it way better.
 
 ----
 
