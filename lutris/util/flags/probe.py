@@ -221,16 +221,21 @@ def _get_driver_files() -> tuple[set[str], list[str]]:
 def get_profile(runner_slug: str, runner_config: dict, env: dict[str, str]) -> Profile:
     """Look at what is installed. This reads a lot of data the first time; call it from a thread."""
     profile = Profile()
-    if runner_slug == "steam":
-        return profile  # Steam starts the game, and doesn't pass on what Lutris sets
-
     profile.layers, paths = _get_driver_files()
     profile.layers |= {"vulkan", "gamescope", "mangohud"}
     profile.versions.update(get_desktop_versions())
     profile.layers |= set(profile.versions)
     profile.by_version |= set(profile.versions)
 
-    if runner_slug != "wine":
+    if runner_slug == "steam" and runner_config.get("compat_tool_dir"):
+        proton_dir = runner_config["compat_tool_dir"]
+        files_dir = os.path.join(proton_dir, "files")
+        if not os.path.isdir(files_dir):
+            files_dir = os.path.join(proton_dir, "dist")
+        profile.layers |= WINE_LAYERS
+        profile.family = identify_proton(proton_dir)
+        paths += [os.path.join(proton_dir, "proton"), *get_bundled_files(files_dir, env), *get_wine_files(files_dir)]
+    elif runner_slug != "wine":
         profile.layers.add("toolkit")
     else:
         profile.layers |= WINE_LAYERS

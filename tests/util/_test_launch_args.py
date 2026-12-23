@@ -1,0 +1,179 @@
+import json
+import os
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from lutris import settings
+from lutris.config import LutrisConfig, rename_config
+from lutris.util import extended_config, launch_string
+from lutris.util.launch_args import find_steam_game, is_enabled, parse_suggestions, set_enabled
+from lutris.util.steam import launch_settings, managed_launch
+from tests.util._test_steam_launch_settings import CONFIG, LOCAL
+
+PAGE = """Hogwarts Legacy
+Launch options
+-nohmd
+Display
+Turns off VR headset support, which some players need to start the game.
+Safe
+Source: PCGamingWiki
+DXVK_ASYNC=1 %command%
+Compiles shaders in the background.
+-screen-width 1920
+How to set a launch option on Steam
+-windowed
+"""
+
+
+class ConfigCase(TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        os.makedirs(os.path.join(self.folder.name, "games"))
+        for name, value in (
+            ("CONFIG_DIR", self.folder.name),
+            ("GAME_CONFIG_DIR", os.path.join(self.folder.name, "games")),
+            ("RUNNERS_CONFIG_DIR", self.folder.name),
+        ):
+            patcher = patch.object(settings, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def make_config(self, runner="steam"):
+        return LutrisConfig(runner_slug=runner, game_config_id="test-1")
+
+
+class TestLaunchString(TestCase):
+    def test_keeps_shell_syntax(self):
+        text = "A=\"x y\" ~/.dlo/run '$HOME/a b' %command% -one \"two three\""
+        self.assertEqual(str(launch_string.parse(text)), text)
+
+    def test_arguments_alone(self):
+        self.assertEqual(launch_string.parse("-novid +exec a").args, ["-novid", "+exec", "a"])
+
+
+class TestSuggestions(ConfigCase):
+    def test_page_text(self):
+        self.assertEqual(
+            parse_suggestions(PAGE),
+            [
+                {
+                    "command": "-nohmd",
+                    "description": "Turns off VR headset support, which some players need to start the game.",
+                },
+                {"command": "DXVK_ASYNC=1 %command%", "description": "Compiles shaders in the background."},
+                {"command": "-screen-width 1920", "description": ""},
+            ],
+        )
+
+    def test_json(self):
+        content = json.dumps([{"command": "-novid", "description": None, "effect": "Skips the video"}])
+        self.assertEqual(parse_suggestions(content), [{"command": "-novid", "description": "Skips the video"}])
+
+    def test_two_dashes(self):
+        self.assertEqual(parse_suggestions("--launcher-skip")[0]["command"], "--launcher-skip")
+
+    def test_nothing_useful(self):
+        self.assertEqual(parse_suggestions("Hello there\n- a list item"), [])
+
+    @patch("lutris.util.launch_args.search_games")
+    def test_find_game_prefers_the_exact_name(self, search):
+        def game(name, appid):
+            return {"name": name, "provider_games": [{"service": "steam", "slug": appid}]}
+
+        search.return_value = {"results": [game("Portal 2", "620"), game("Portal", "400")]}
+        self.assertEqual(find_steam_game("portal"), ("400", "Portal"))
+        search.return_value = {}
+        self.assertIsNone(find_steam_game("nothing"))
+
+    def test_ticking_uses_the_existing_options(self):
+        config = self.make_config("wine")
+        command = 'A="1 2" gamemoderun gamescope -f -- konsole -e %command% -novid -w 5'
+        self.assertFalse(is_enabled(command, config))
+        set_enabled(command, config, True)
+        self.assertTrue(is_enabled(command, config))
+        self.assertEqual(config.raw_system_config["env"], {"A": "1 2"})
+        self.assertIs(config.raw_system_config["gamemode"], True)
+        self.assertEqual(config.raw_system_config["gamescope_flags"], "-f")
+        self.assertEqual(config.raw_system_config["prefix_command"], "konsole -e")
+        self.assertEqual(config.raw_game_config["args"], "-novid -w 5")
+        set_enabled(command, config, False)
+        self.assertFalse(is_enabled(command, config))
+        self.assertNotIn("args", config.raw_game_config)
+        self.assertNotIn("env", config.raw_system_config)
+
+    def test_other_arguments_stay(self):
+        config = self.make_config("wine")
+        config.raw_game_config["args"] = '-a "b c"'
+        config.update_cascaded_config()
+        set_enabled("-novid", config, True)
+        self.assertEqual(config.raw_game_config["args"], '-a "b c" -novid')
+        set_enabled("-novid", config, False)
+        self.assertEqual(config.raw_game_config["args"], '-a "b c"')
+
+
+class TestExtendedConfig(ConfigCase):
+    def test_has_its_own_file_and_follows_the_game(self):
+        config = self.make_config()
+        config.extended["launch_args"] = {"appid": "10"}
+        config.raw_game_config["appid"] = "10"
+        config.save()
+        with open(config.game_config_path, encoding="utf-8") as game_file:
+            self.assertNotIn("launch_args", game_file.read())
+        self.assertEqual(self.make_config().extended, {"launch_args": {"appid": "10"}})
+        rename_config("test-1", "new")
+        self.assertEqual(extended_config.load("test-1"), {})
+        config = LutrisConfig(runner_slug="steam", game_config_id="new-1")
+        self.assertEqual(config.extended["launch_args"]["appid"], "10")
+        config.remove()
+        self.assertFalse(os.path.exists(extended_config.get_path("new-1")))
+
+
+class TestManagedLaunch(ConfigCase):
+    def setUp(self):
+        super().setUp()
+        for name, content in (("get_localconfig_path", LOCAL), ("get_config_path", CONFIG)):
+            path = os.path.join(self.folder.name, name)
+            with open(path, "w", encoding="utf-8") as vdf_file:
+                vdf_file.write(content)
+            patcher = patch.object(launch_settings, name, return_value=path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.config = self.make_config()
+        self.config.raw_system_config["env"] = {"DXVK_HDR": "1"}
+        self.config.raw_game_config["args"] = "-novid"
+        self.config.update_cascaded_config()
+
+    def test_nothing_happens_unless_asked(self):
+        managed_launch.apply("10", self.config, False)
+        self.assertEqual(launch_settings.get_launch_options("10"), 'A="x,y" %command%')
+
+    def test_adds_changes_and_takes_back(self):
+        self.config.extended["steam"] = {"manage": True, "compat_tool": "GE"}
+        managed_launch.apply("10", self.config, False)
+        self.assertEqual(launch_settings.get_launch_options("10"), 'A="x,y" DXVK_HDR=1 %command% -novid')
+        self.assertEqual(launch_settings.get_compat_tool("10"), "GE")
+        self.config.raw_system_config["env"] = {"OTHER": "a b"}
+        self.config.update_cascaded_config()
+        managed_launch.apply("10", self.config, False)
+        self.assertEqual(launch_settings.get_launch_options("10"), "A=\"x,y\" OTHER='a b' %command% -novid")
+        del self.config.extended["steam"]["manage"]
+        managed_launch.apply("10", self.config, False)
+        self.assertEqual(launch_settings.get_launch_options("10"), 'A="x,y" %command%')
+
+    def test_waits_for_steam_to_close(self):
+        self.config.extended["steam"] = {"manage": True}
+        with self.assertRaises(launch_settings.SteamRunningError):
+            managed_launch.apply("10", self.config, True)
+        self.assertTrue(extended_config.load("test-1")["steam"]["pending"])
+        self.config.extended = extended_config.load("test-1")
+        managed_launch.apply("10", self.config, False)
+        self.assertIn("DXVK_HDR=1", launch_settings.get_launch_options("10"))
+        self.assertNotIn("pending", extended_config.load("test-1")["steam"])
+
+    def test_a_wrapper_in_steam_is_not_doubled(self):
+        own = launch_string.parse("mangohud gamescope -f -- %command%")
+        added = launch_string.parse("gamescope -W 1 -- mangohud other %command%")
+        text = str(launch_string.merge(own, launch_string.get_additions(own, added)))
+        self.assertEqual(text, "other mangohud gamescope -f -- %command%")

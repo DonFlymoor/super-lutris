@@ -89,6 +89,17 @@ class TestSupport(TestCase):
         self.assertFalse(self.supports(old, "wined3d:decoder_backend"))
         self.assertTrue(self.supports(new, "wined3d:decoder_backend"))
 
-    def test_steam_has_no_flags(self):
+    def test_steam_without_a_tool_has_no_proton_flags(self):
         profile = get_profile("steam", {}, {})
-        self.assertFalse([flag for flag in get_catalog().values() if profile.supports(flag)])
+        self.assertNotIn("proton", profile.layers)
+        self.assertIn("toolkit", profile.layers)
+
+    def test_steam_with_a_tool_has_its_flags(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "files"))
+            for name, content in (("version", "1 GE-Proton11-19"), ("proton", "PROTON_FORCE_HDR")):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as proton_file:
+                    proton_file.write(content)
+            profile = get_profile("steam", {"compat_tool_dir": folder}, {})
+        self.assertEqual(profile.family, "ge")
+        self.assertIn("PROTON_FORCE_HDR", profile.names)

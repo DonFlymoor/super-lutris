@@ -14,6 +14,8 @@ from lutris.util.flags.catalog import Flag, get_catalog
 from lutris.util.flags.probe import Profile, get_profile
 from lutris.util.flags.values import get_value, set_value
 from lutris.util.jobs import AsyncCall
+from lutris.util.steam.compat_tools import get_compat_tools
+from lutris.util.steam.launch_settings import SteamConfigError, get_compat_tool
 
 SECTIONS = {
     "proton": _("Proton"),
@@ -34,7 +36,7 @@ SECTIONS = {
 CONDITIONS: dict[str, Callable[[str, LutrisConfig], bool]] = {
     "gamescope": lambda _key, config: bool(config.system_config.get("gamescope")),
     "mangohud": lambda _key, config: bool(config.system_config.get("mangohud")),
-    "dxvk": lambda _key, config: bool(config.runner_config.get("dxvk")),
+    "dxvk": lambda _key, config: config.runner_slug == "steam" or bool(config.runner_config.get("dxvk")),
 }
 NOT_SET = (_("Not set"), "")
 SWITCHES = {
@@ -123,15 +125,22 @@ class FlagsBox(ConfigBox):
             if key.startswith(("version", "custom_wine_path", "dxvk", "vkd3d"))
         }
         system_config = {key: config.system_config.get(key) for key in ("env", "gamescope_flags")}
-        return repr(runner_config), repr(system_config)
+        return repr(runner_config), repr(system_config), self._get_compat_tool_dir()
+
+    def _get_compat_tool_dir(self) -> str:
+        """For a Steam game, the folder of the Proton build that Steam runs it with, if one is chosen"""
+        config = self.lutris_config
+        if config.runner_slug != "steam":
+            return ""
+        name = (config.extended.get("steam") or {}).get("compat_tool")
+        try:
+            if name is None:
+                name = get_compat_tool(str(config.game_config.get("appid") or ""))
+        except SteamConfigError:
+            return ""
+        return get_compat_tools().get(name, ("", ""))[1]
 
     def generate_widgets(self) -> None:
-        if self.lutris_config.runner_slug == "steam":
-            self._shown = self._get_state()
-            self._show_message(
-                _("Steam starts this game itself and ignores what Lutris sets. Use the launch options in Steam.")
-            )
-            return
         self._shown = self._get_state()
         self._show_message(_("Looking at what the selected version supports…"))
         config = self.lutris_config
@@ -139,7 +148,7 @@ class FlagsBox(ConfigBox):
             get_profile,
             self._on_profile_loaded,
             config.runner_slug,
-            dict(config.runner_config),
+            {**config.runner_config, "compat_tool_dir": self._get_compat_tool_dir()},
             dict(config.system_config.get("env") or {}),
         )
 

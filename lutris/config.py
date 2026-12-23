@@ -8,6 +8,7 @@ from typing import Any, TypeAlias
 
 from lutris import settings, sysoptions
 from lutris.runners import InvalidRunnerError, import_runner
+from lutris.util import extended_config
 from lutris.util.log import logger
 from lutris.util.system import path_exists
 from lutris.util.yaml import read_yaml_from_file, write_yaml_to_file
@@ -39,6 +40,7 @@ def duplicate_game_config(game_slug: str, source_config_id: str) -> str:
     src_path = os.path.join(settings.CONFIG_DIR, "games/%s.yml" % source_config_id)
     dest_path = os.path.join(settings.CONFIG_DIR, "games/%s.yml" % new_config_id)
     copyfile(src_path, dest_path)
+    extended_config.duplicate(source_config_id, new_config_id)
     return new_config_id
 
 
@@ -51,6 +53,7 @@ def rename_config(old_config_id: str, new_slug: str) -> str | None:
     dest_path = f"{settings.GAME_CONFIG_DIR}/{new_config_id}.yml"
     if os.path.exists(src_path):
         os.rename(src_path, dest_path)
+    extended_config.rename(old_config_id, new_config_id)
     return new_config_id
 
 
@@ -182,8 +185,10 @@ class LutrisConfig:
         self.game_level: dict[str, Any] = {"system": {}, self.runner_slug: {}, "game": {}}
         self.runner_level: dict[str, Any] = {"system": {}, self.runner_slug: {}}
         self.system_level = {"system": {}}
+        self.extended: dict[str, Any] = {}  # what Lutris has no option for, from a file of its own
         if self.game_config_path:
             self.game_level.update(read_yaml_from_file(self.game_config_path))
+            self.extended = extended_config.load(self.game_config_id)
         if self.runner_config_path:
             self.runner_level.update(read_yaml_from_file(self.runner_config_path))
         self.system_level.update(read_yaml_from_file(self.system_config_path))
@@ -258,6 +263,8 @@ class LutrisConfig:
 
     def remove(self) -> None:
         """Delete the configuration file from disk."""
+        if self.game_config_id:
+            extended_config.remove(self.game_config_id)
         if not self.game_config_path or not path_exists(self.game_config_path):
             logger.debug("No config file at %s", self.game_config_path)
             return
@@ -285,6 +292,8 @@ class LutrisConfig:
         config = {key: value for key, value in config.items() if value}
         logger.debug("Saving %s config to %s", self, config_path)
         write_yaml_to_file(config, config_path)
+        if self.level == "game" and self.game_config_id:
+            extended_config.save(self.game_config_id, self.extended)
         self.initialize_config()
 
     def get_defaults(self, options_type: str) -> dict[str, Any]:

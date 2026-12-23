@@ -14,15 +14,20 @@ from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import GameBox, RunnerBox, SystemConfigBox
 from lutris.gui.config.flags_box import FlagsBox
 from lutris.gui.config.game_info_box import GameInfoBox
+from lutris.gui.config.launch_args_box import LaunchArgsBox
+from lutris.gui.config.steam_box import SteamBox, restart_steam_and_apply
 from lutris.gui.config.widget_generator import WidgetWarningMessageBox
 from lutris.gui.dialogs import DirectoryDialog, ErrorDialog, QuestionDialog, SavableModelessDialog, display_error
 from lutris.gui.dialogs.delegates import DialogInstallUIDelegate
 from lutris.gui.dialogs.move_game import MoveDialog
 from lutris.gui.widgets.notifications import send_notification
 from lutris.runners import import_runner
+from lutris.runners.steam import is_running as steam_is_running
 from lutris.services.lutris import download_lutris_media
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
+from lutris.util.steam import managed_launch
+from lutris.util.steam.launch_settings import SteamConfigError, SteamRunningError
 from lutris.util.strings import parse_playtime, slugify
 
 if TYPE_CHECKING:
@@ -56,6 +61,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.game_box = None
         self.system_box: SystemConfigBox = None
         self.flags_box: FlagsBox = None
+        self.launch_args_box: LaunchArgsBox = None
+        self.steam_box: SteamBox = None
         self.runner_name = None
         self.lutris_config: LutrisConfig = None
         self.notebook_page_generators = {}
@@ -98,6 +105,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_launch_args_tab()
+        self._build_steam_tab()
         self._build_flags_tab()
 
         current_page_index = self.notebook.get_current_page()
@@ -210,6 +219,55 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.system_box = self._build_options_tab(
             _("System options"), lambda: SystemConfigBox(self.config_level, self.lutris_config)
         )
+
+    def _build_launch_args_tab(self) -> None:
+        self.launch_args_box = None
+        if self.config_level == "game" and self.runner_name:
+            self.launch_args_box = LaunchArgsBox(self.lutris_config, self.game, self._on_launch_args_changed)
+            self._add_plain_tab(self.launch_args_box, _("Launch arguments"))
+
+    def _on_launch_args_changed(self, section: str, option: str) -> None:
+        box = self.game_box if section == "game" else self.system_box
+        if box:
+            box.reload_option(option)
+
+    def _build_steam_tab(self) -> None:
+        self.steam_box = None
+        if self.config_level == "game" and self.runner_name == "steam":
+            self.steam_box = SteamBox(self.lutris_config)
+            self._add_plain_tab(self.steam_box, _("Steam"))
+
+    def _add_plain_tab(self, box: Gtk.Box, label: str) -> None:
+        """Add a tab without the search and the Advanced switch"""
+        page_index = self._add_notebook_tab(self.build_scrolled_window(box), label)
+        self.notebook_page_updater[page_index] = box.update_widgets
+
+    def _apply_to_steam(self) -> None:
+        """Hand the saved options to Steam, if the user wants that"""
+        appid = str(self.lutris_config.game_config.get("appid") or "")
+        try:
+            managed_launch.apply(appid, self.lutris_config, steam_is_running())
+        except SteamRunningError:
+            dialog = QuestionDialog(
+                {
+                    "title": _("Steam is running"),
+                    "question": _(
+                        "Steam only takes over the new launch options while it is closed.\n"
+                        "Close Steam now, and start it again afterwards? This also closes games started by Steam.\n"
+                        "Otherwise they are set the next time you start the game from Lutris while Steam is closed."
+                    ),
+                    "parent": self,
+                }
+            )
+            if dialog.result == Gtk.ResponseType.YES:
+                AsyncCall(restart_steam_and_apply, self._on_steam_restarted, appid, self.lutris_config)
+        except SteamConfigError as ex:
+            ErrorDialog(ex, parent=self)
+
+    @staticmethod
+    def _on_steam_restarted(_result: None, error: Exception | None) -> None:
+        if error:
+            ErrorDialog(error)
 
     def _build_flags_tab(self) -> None:
         if self.config_level == "game" and self.runner_name:
@@ -368,6 +426,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_launch_args_tab()
+        self._build_steam_tab()
         self._build_flags_tab()
         self.show_all()
 
@@ -467,6 +527,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self.game.runner.extract_icon(game_info_box.slug)
 
         self.game.save()
+        if self.runner_name == "steam":
+            self._apply_to_steam()
         self.destroy()
         self.saved = True
         return True  # stop signal propagation

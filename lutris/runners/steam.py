@@ -12,10 +12,12 @@ from lutris.exceptions import MissingGameExecutableError, UnavailableRunnerError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError
 from lutris.runners.runner import Runner, kill_processes
-from lutris.util import linux, system
+from lutris.util import launch_string, linux, system
 from lutris.util.log import logger
+from lutris.util.steam import managed_launch
 from lutris.util.steam.appmanifest import AppManifest, get_appmanifest_from_appid, get_path_from_appmanifest
 from lutris.util.steam.config import get_default_acf, get_steam_dir, get_steamapps_dirs
+from lutris.util.steam.launch_settings import SteamConfigError
 from lutris.util.steam.vdfutils import to_vdf
 from lutris.util.strings import split_arguments
 
@@ -342,6 +344,8 @@ class steam(Runner):
         self._reaper_pids_cache = []
         self._reaper_pids_cache_at = 0.0
         game_args = self.game_config.get("args") or ""
+        if self.config and managed_launch.is_managed(self.config.extended):
+            game_args = self._apply_managed_options(game_args)
 
         binary_path = self.game_config.get("steamless_binary")
         if self.game_config.get("run_without_steam") and binary_path:
@@ -375,6 +379,19 @@ class steam(Runner):
             "command": command,
             "env": self.get_env(),
         }
+
+    def _apply_managed_options(self, game_args: str) -> str:
+        """Hand over options that couldn't be set while Steam was running. Returns the arguments Lutris
+        still has to pass itself: none, once they are in Steam's launch options."""
+        if self.game_config.get("run_without_steam"):
+            return game_args
+        try:
+            managed_launch.apply(self.appid, self.config, is_running())
+        except SteamConfigError as ex:
+            logger.warning("Steam's launch options for %s are not up to date: %s", self.appid, ex)
+            applied = launch_string.parse((self.config.extended.get("steam") or {}).get("applied") or "")
+            return "" if applied.args else game_args
+        return ""
 
     def filter_game_pids(self, candidate_pids: Iterable[int], game_uuid: str, game_folder: str) -> set[int]:
         """Track a running Steam game by its Steam-spawned processes.

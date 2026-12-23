@@ -28,3 +28,16 @@ class TestFlagsTab(TestCase):
         GameDialogCommon._set_advanced_options_visible(self.dialog, True)
         self.assertEqual(self.dialog.flags_box.filter, "hdr")
         self.assertTrue(self.dialog.flags_box.advanced_visibility)
+
+    def test_launch_arguments_tab(self):
+        dialog = self.dialog
+        labels = [dialog.notebook.get_tab_label_text(page) for page in dialog.notebook.get_children()]
+        self.assertIn("Launch arguments", labels)
+        self.assertNotIn("Steam", labels)
+        box = dialog.launch_args_box
+        box.on_game_found(("10", "Test"), None)
+        box.import_text("-novid\nSkips the intro video")
+        self.assertFalse(box.checkboxes["-novid"].get_active())
+        box.checkboxes["-novid"].set_active(True)
+        self.assertEqual(dialog.lutris_config.raw_game_config["args"], "-novid")
+        self.assertEqual(dialog.lutris_config.extended["launch_args"]["appid"], "10")
