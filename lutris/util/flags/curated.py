@@ -32,7 +32,8 @@ BASIC = {
 HIDDEN = {
     # System options: Gamescope, GPU, MangoHud
     "--output-width", "--output-height", "--nested-width", "--nested-height", "--nested-refresh", "--fullscreen",
-    "--borderless", "--hdr-enabled", "--mangoapp", "--force-grab-cursor", "--fsr-sharpness", "--prefer-vk-device",
+    "--borderless", "--hdr-enabled", "--mangoapp", "--force-grab-cursor", "--fsr-sharpness", "--sharpness",
+    "--prefer-vk-device",
     "DRI_PRIME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES",
     # Runner options: Graphics driver, Enable HDR, DXVK, DXVK-NVAPI, Esync, Fsync, FSR, debugging output
     "PROTON_ENABLE_WAYLAND", "PROTON_USE_WAYLAND", "PROTON_ENABLE_HDR", "PROTON_USE_HDR", "PROTON_USE_WINED3D",

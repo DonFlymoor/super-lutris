@@ -106,4 +106,12 @@ class SteamBox(VBox):
 
     def update_widgets(self) -> None:
         text = managed_launch.get_wanted_options(self.lutris_config, self.current_options)
-        self.preview_label.set_text(_("Launch options in Steam: %s") % (text or _("none")))
+        text = _("Launch options in Steam: %s") % (text or _("none"))
+        own = managed_launch.get_own_options(self.lutris_config, self.current_options)
+        has_two = "gamescope" in own.wrapper and self.lutris_config.system_config.get("gamescope")
+        if self.manage_check.get_active() and has_two:
+            text += "\n\n" + _(
+                "Your launch options in Steam already start gamescope, so Lutris' gamescope settings are not used. "
+                "Remove gamescope there to use them."
+            )
+        self.preview_label.set_text(text)

@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 from lutris.api import search_games
 from lutris.config import LutrisConfig
-from lutris.util import launch_string
+from lutris.util import gamescope_options, launch_string
 
 PAGE_URL = "https://launchoptions.dev/game/%s"
 _COMMAND_LINE = re.compile(r"(--?|[+/])[A-Za-z]\S*(\s+\S+){0,3}$|[A-Z_][A-Z0-9_]*=\S")
@@ -79,14 +79,14 @@ def parse_suggestions(text: str) -> list[Suggestion]:
 
 
 def _split_wrapper(wrapper: list[str]) -> tuple[dict[str, Any], list[str], list[str]]:
-    """The switches Lutris has for a wrapper, gamescope's options, and what is left"""
+    """The settings Lutris has for a wrapper, gamescope's other options, and what is left"""
     switches: dict[str, Any] = {}
     gamescope: list[str] = []
     wrapper = list(wrapper)
     if "gamescope" in wrapper and "--" in wrapper[wrapper.index("gamescope") :]:
         start = wrapper.index("gamescope")
         end = wrapper.index("--", start)
-        gamescope = wrapper[start + 1 : end]
+        switches, gamescope = gamescope_options.extract(wrapper[start + 1 : end])
         del wrapper[start : end + 1]
         switches["gamescope"] = True
     for name, option in (("gamemoderun", "gamemode"), ("mangohud", "mangohud")):
@@ -108,7 +108,7 @@ def is_enabled(command: str, config: LutrisConfig) -> bool:
     return (
         bool(parts.env or parts.wrapper or parts.args)
         and all(str(env.get(name)) == value for name, value in wanted.items())
-        and all(config.system_config.get(option) for option in switches)
+        and all(config.system_config.get(option) == value for option, value in switches.items())
         and _contains(config.system_config.get("gamescope_flags"), gamescope)
         and _contains(config.system_config.get("prefix_command"), wrapper)
         and _contains(config.game_config.get("args"), parts.args)
@@ -145,9 +145,9 @@ def set_enabled(command: str, config: LutrisConfig, enabled: bool) -> list[tuple
         else:
             system.pop("env", None)
         changed.append(("system", "env"))
-    for option in switches:
+    for option, value in switches.items():
         if enabled:
-            system[option] = True
+            system[option] = value
         else:
             system.pop(option, None)
         changed.append(("system", option))
@@ -160,8 +160,9 @@ def set_enabled(command: str, config: LutrisConfig, enabled: bool) -> list[tuple
             _change(system if section == "system" else game, key, cascaded.get(key), tokens, enabled)
             changed.append((section, key))
     config.update_cascaded_config()
-    for option in switches:
-        if not enabled and config.system_config.get(option):  # it is on for the whole runner or system
+    for option, value in switches.items():
+        # It is on for the whole runner or system
+        if not enabled and value is True and config.system_config.get(option):
             system[option] = False
             config.update_cascaded_config()
     return changed

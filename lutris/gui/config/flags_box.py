@@ -13,6 +13,7 @@ from lutris.gui.config.widget_generator import WidgetGenerator
 from lutris.util.flags.catalog import Flag, get_catalog
 from lutris.util.flags.probe import Profile, get_profile
 from lutris.util.flags.values import get_value, set_value
+from lutris.util.gamescope_options import get_filter_warning, get_framerate_warning
 from lutris.util.jobs import AsyncCall
 from lutris.util.steam.compat_tools import get_compat_tools
 from lutris.util.steam.launch_settings import SteamConfigError, get_compat_tool
@@ -38,6 +39,8 @@ CONDITIONS: dict[str, Callable[[str, LutrisConfig], bool]] = {
     "mangohud": lambda _key, config: bool(config.system_config.get("mangohud")),
     "dxvk": lambda _key, config: config.runner_slug == "steam" or bool(config.runner_config.get("dxvk")),
 }
+# Flags that a setting elsewhere in Lutris gets in the way of
+WARNINGS = {"gamescope:--filter": get_filter_warning, "gamescope:--framerate-limit": get_framerate_warning}
 NOT_SET = (_("Not set"), "")
 SWITCHES = {
     "bool": [NOT_SET, (_("On"), "1"), (_("Off"), "0")],
@@ -72,6 +75,8 @@ def make_option(flag: Flag, profile: Profile, is_supported: bool) -> dict[str, A
         option.update(type="choice", choices=choices)
     if is_supported and flag.layer in CONDITIONS:
         option["condition"] = CONDITIONS[flag.layer]
+    if flag.key in WARNINGS:
+        option["warning"] = WARNINGS[flag.key]
     if not is_supported:
         option["warning"] = (
             _("Not found in the selected version. Use %s instead.") % flag.replaced_by

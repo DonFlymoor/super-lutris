@@ -89,18 +89,21 @@ class TestSuggestions(ConfigCase):
 
     def test_ticking_uses_the_existing_options(self):
         config = self.make_config("wine")
-        command = 'A="1 2" gamemoderun gamescope -f -- konsole -e %command% -novid -w 5'
+        command = 'A="1 2" gamemoderun gamescope -W 2560 -H=1440 -b --rt -- konsole -e %command% -novid -w 5'
         self.assertFalse(is_enabled(command, config))
         set_enabled(command, config, True)
         self.assertTrue(is_enabled(command, config))
         self.assertEqual(config.raw_system_config["env"], {"A": "1 2"})
         self.assertIs(config.raw_system_config["gamemode"], True)
-        self.assertEqual(config.raw_system_config["gamescope_flags"], "-f")
+        self.assertEqual(config.raw_system_config["gamescope_flags"], "--rt")
+        self.assertEqual(config.raw_system_config["gamescope_output_res"], "2560x1440")
+        self.assertEqual(config.raw_system_config["gamescope_window_mode"], "-b")
         self.assertEqual(config.raw_system_config["prefix_command"], "konsole -e")
         self.assertEqual(config.raw_game_config["args"], "-novid -w 5")
         set_enabled(command, config, False)
         self.assertFalse(is_enabled(command, config))
         self.assertNotIn("args", config.raw_game_config)
+        self.assertNotIn("gamescope_output_res", config.raw_system_config)
         self.assertNotIn("env", config.raw_system_config)
 
     def test_other_arguments_stay(self):
