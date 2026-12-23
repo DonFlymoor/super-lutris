@@ -2,6 +2,37 @@
 Lutris
 ******
 
+About this fork: super-lutris
+=============================
+
+This is an unofficial fork of `Lutris <https://github.com/lutris/lutris>`_
+0.5.23 (GTK 3). It is not made or supported by the Lutris team; please don't
+report its bugs to them.
+
+It adds tabs to the game options that are other views of settings Lutris
+already stores:
+
+- **Flags**: environment variables, gamescope options and Wine registry keys,
+  grouped by purpose, showing only those the selected runner version reads.
+- **Game Tools** and **Launch arguments**, with options handed over to Steam
+  for games that Steam starts itself.
+- **ReShade**: installs and updates ReShade, RenoDX, shader packs and add-ons,
+  using a vendored copy of `ShaderDeck <lutris/util/shaderdeck/__init__.py>`_.
+
+Status: the test suite passes, but the build has not been tested in a running
+game, except the ReShade tab with a DX11 test program. Expect bugs.
+
+AI disclosure
+-------------
+
+The changes in this fork (code, tests and documentation) were written with AI
+assistance, using Anthropic's Claude through Claude Code, under the direction
+of the fork's maintainer. Review them with that in mind before relying on
+them. Upstream Lutris code is unchanged except where this fork modifies it,
+and every change is visible in the git history from the ``v0.5.23`` tag.
+
+----
+
 |LiberaPayBadge|_ |PatreonBadge|_
 
 Lutris helps you install and play video games from all eras and from most
