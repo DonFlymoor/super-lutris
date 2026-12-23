@@ -98,11 +98,29 @@ def _is_pre_proton(_option_key: str, config: LutrisConfig) -> bool:
 
 
 def _is_proton_hdr_available(_option_key: str, config: LutrisConfig) -> bool:
-    if _is_proton_config(config):
-        version = config.runner_config.get("version")
-        return bool(version and is_winewayland_available(version) and config.runner_config.get("Graphics") == "wayland")
+    if not _is_proton_config(config):
+        return False
+    if config.system_config.get("gamescope"):
+        return True
+    version = config.runner_config.get("version")
+    return bool(
+        version
+        and config.runner_config.get("Graphics") != "x11"
+        and is_winewayland_available(version)
+        and _has_wayland_switch(version)
+    )
 
-    return False
+
+def _has_wayland_switch(version: str) -> bool:
+    """False for Valve's Proton, which has the Wayland driver but no way to turn it on."""
+    files_dir = get_runner_files_dir_for_version(version)
+    if not files_dir:
+        return True  # GE-Proton that is still to be downloaded
+    try:
+        with open(os.path.join(os.path.dirname(files_dir), "proton"), encoding="utf-8") as proton_script:
+            return "PROTON_ENABLE_WAYLAND" in proton_script.read()
+    except OSError:
+        return False
 
 
 def _get_version_warning(_option_key: str, config: LutrisConfig) -> str | None:
@@ -469,8 +487,8 @@ class wine(Runner):
             "advanced": True,
             "visible": _is_proton_hdr_available,
             "help": _(
-                "Enable Proton's support for High Dynamic Range graphics. "
-                "Requires Wayland selected as Graphics backend."
+                "Show the game in High Dynamic Range. This uses gamescope if that is enabled, and Proton's "
+                "Wayland driver if not. HDR must be turned on in the desktop's display settings."
             ),
         },
         {
@@ -1409,15 +1427,23 @@ class wine(Runner):
             ):
                 env["PROTON_DXVK_SAREK"] = "1"
 
-        if (
-            self.runner_config.get("Graphics") == "wayland"
-            and is_winewayland_available(wine_config_version)
-            and is_proton_version
+        # In gamescope, HDR goes through gamescope; get_launch_parameters() sets that up
+        use_native_hdr = (
+            is_proton_version
+            and not self.system_config.get("gamescope")
+            and self.runner_config.get("proton_hdr")
+            and is_option_visible(self.runner_options, "proton_hdr", self.config)
+        )
+        if is_proton_version and (
+            use_native_hdr
+            or (self.runner_config.get("Graphics") == "wayland" and is_winewayland_available(wine_config_version))
         ):
             env["PROTON_ENABLE_WAYLAND"] = "1"
 
-            if self.runner_config.get("proton_hdr"):
-                env["PROTON_ENABLE_HDR"] = "1"
+        if use_native_hdr:
+            # Which of these a build reads depends on its version, and it ignores the others
+            for name in ("PROTON_ENABLE_HDR", "PROTON_FORCE_HDR", "DXVK_HDR"):
+                env.setdefault(name, "1")
 
         for dll_manager in self.get_dll_managers(enabled_only=True):
             self.dll_overrides.update(dll_manager.get_enabling_dll_overrides())

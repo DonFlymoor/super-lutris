@@ -80,9 +80,11 @@ def get_launch_parameters(runner, gameplay_info):
     # Gamescope
     has_gamescope = system_config.get("gamescope") and system.can_find_executable("gamescope")
     if has_gamescope:
+        if runner.runner_config.get("proton_hdr"):
+            system_config = {**system_config, "gamescope_hdr": True}
         launch_arguments = get_gamescope_args(launch_arguments, system_config)
         if system_config.get("gamescope_hdr"):
-            env["DXVK_HDR"] = "1"
+            env.setdefault("DXVK_HDR", "1")
 
     return launch_arguments, env
 
