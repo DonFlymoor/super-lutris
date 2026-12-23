@@ -1,9 +1,11 @@
 """Wine runner"""
 
 # pylint: disable=too-many-lines
+import glob
 import os
 import shlex
 from collections.abc import Iterable
+from functools import lru_cache
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any
 
@@ -121,6 +123,41 @@ def _has_wayland_switch(version: str) -> bool:
             return "PROTON_ENABLE_WAYLAND" in proton_script.read()
     except OSError:
         return False
+
+
+# Values of Wine's 'X11 Driver' registry key
+X11_DRIVER_OPTIONS = {
+    "UseEGL": (_("X11: use EGL"), _("Use EGL instead of GLX for OpenGL. Wine 10.13 and newer.")),
+    "UseTakeFocus": (_("X11: take focus"), _("Turning this off can fix games that lose the keyboard focus.")),
+    "Managed": (_("X11: managed windows"), _("Let the window manager control Wine's windows.")),
+    "Decorated": (_("X11: window decorations"), _("Let the window manager decorate Wine's windows.")),
+    "GrabFullscreen": (_("X11: grab fullscreen"), _("Capture the mouse in fullscreen windows.")),
+    "GrabPointer": (_("X11: grab pointer"), _("Let games confine the mouse pointer.")),
+    "UseXRandR": (_("X11: use XRandR"), _("Let games change the display mode with XRandR.")),
+    "EmulateModeset": (
+        _("X11: emulate mode changes"),
+        _("Pretend to change the display mode instead of doing it. Wine 10.0 and newer."),
+    ),
+}
+
+
+@lru_cache(maxsize=None)
+def _get_x11_driver_options(files_dir: str) -> set[str]:
+    """Those of X11_DRIVER_OPTIONS that this Wine build has."""
+    content = b""
+    for name in ("winex11.so", "win32u.so"):  # Wine 11 moved them from the first to the second
+        for path in glob.glob(os.path.join(glob.escape(files_dir), "lib*", "wine", "x86_64-unix", name)):
+            with open(path, "rb") as library:
+                content += library.read()
+    return {key for key in X11_DRIVER_OPTIONS if b"\0%s\0" % key.encode() in content}
+
+
+def _is_x11_driver_option_available(option_key: str, config: LutrisConfig) -> bool:
+    version = config.runner_config.get("version")
+    if not version or config.runner_config.get("Graphics") == "wayland":
+        return False
+    files_dir = get_runner_files_dir_for_version(version)
+    return not files_dir or option_key in _get_x11_driver_options(files_dir)
 
 
 def _get_version_warning(_option_key: str, config: LutrisConfig) -> str | None:
@@ -648,6 +685,18 @@ class wine(Runner):
                 "Which graphics backend to use.\nBy default, Wine automatically picks the right one for your system."
             ),
         },
+        *(
+            {
+                "option": key,
+                "label": label,
+                "type": "choice",
+                "choices": [(_("Auto"), "auto"), (_("On"), "Y"), (_("Off"), "N")],
+                "advanced": True,
+                "visible": _is_x11_driver_option_available,
+                "help": help_text,
+            }
+            for key, (label, help_text) in X11_DRIVER_OPTIONS.items()
+        ),
         {
             "option": "overrides",
             "type": "mapping",
@@ -690,6 +739,7 @@ class wine(Runner):
         "Audio": r"%s/Drivers" % reg_prefix,
         "Graphics": r"%s/Drivers" % reg_prefix,
         "MouseWarpOverride": r"%s/DirectInput" % reg_prefix,
+        **dict.fromkeys(X11_DRIVER_OPTIONS, r"%s/X11 Driver" % reg_prefix),
         "Desktop": "MANAGED",
         "WineDesktop": "MANAGED",
         "ShowCrashDialog": "MANAGED",
@@ -1170,6 +1220,9 @@ class wine(Runner):
             # write, since the prefix may have its own settings there.
             if not is_option_visible(self.runner_options, key, self.config):
                 logger.debug("Not applying '%s'; it is hidden for this configuration", key)
+                continue
+            if key in X11_DRIVER_OPTIONS and key not in self.runner_config:
+                # These have no default, so nobody set them here; winecfg or winetricks may have
                 continue
             value = self.runner_config.get(key) or "auto"
             if not value or (value == "auto" and key not in managed_keys):
