@@ -44,17 +44,12 @@ class TestValues(TestCase):
         self.assertEqual(config["env"]["MANGOHUD_CONFIG"], "read_cfg,fps_limit=60")
         self.assertEqual(self.set(config, MANGOHUD, None), {})
 
-    def test_gamescope_flags_keep_the_others(self):
-        config = {"gamescope_flags": "--adaptive-sync --rt  "}
-        self.assertEqual(get_value(VRR, config), "1")
-        self.assertEqual(self.set(config, FILTER, "fsr")["gamescope_flags"], "--adaptive-sync --rt --filter fsr")
-        self.assertEqual(self.set(config, VRR, None)["gamescope_flags"], "--rt --filter fsr")
-
-    def test_gamescope_short_and_joined_forms(self):
-        self.assertEqual(get_value(FILTER, {"gamescope_flags": "-F nis"}), "nis")
-        self.assertEqual(get_value(FILTER, {"gamescope_flags": "--filter=nis"}), "nis")
-        config = self.set({"gamescope_flags": "-F nis --rt"}, FILTER, "fsr")
-        self.assertEqual(config["gamescope_flags"], "--rt --filter fsr")
+    def test_gamescope_options_are_system_options(self):
+        config = self.set({}, VRR, "1")
+        self.assertEqual(self.set(config, FILTER, "nis"), {"gamescope_adaptive_sync": True, "gamescope_filter": "nis"})
+        self.assertEqual((get_value(VRR, config), get_value(FILTER, config)), ("1", "nis"))
+        self.assertEqual(self.set(config, VRR, None), {"gamescope_filter": "nis"})
+        self.assertEqual(get_value(VRR, self.set({}, VRR, "0")), "0")
 
     def test_changes_go_to_the_level_being_edited(self):
         raw = {}

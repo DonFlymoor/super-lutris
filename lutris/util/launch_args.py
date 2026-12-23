@@ -86,7 +86,9 @@ def _split_wrapper(wrapper: list[str]) -> tuple[dict[str, Any], list[str], list[
     if "gamescope" in wrapper and "--" in wrapper[wrapper.index("gamescope") :]:
         start = wrapper.index("gamescope")
         end = wrapper.index("--", start)
-        switches, gamescope = gamescope_options.extract(wrapper[start + 1 : end])
+        switches, gamescope = gamescope_options.extract(
+            wrapper[start + 1 : end], gamescope_options.get_gamescope_names()
+        )
         del wrapper[start : end + 1]
         switches["gamescope"] = True
     for name, option in (("gamemoderun", "gamemode"), ("mangohud", "mangohud")):

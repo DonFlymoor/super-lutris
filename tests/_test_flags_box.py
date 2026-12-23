@@ -47,7 +47,6 @@ class TestFlagsBox(TestCase):
     def setUp(self):
         self.config = LutrisConfig(runner_slug="wine", level="game")
         self.config.raw_system_config["env"] = {"GAMEID": "umu-1", "DXVK_HDR": "1"}
-        self.config.raw_system_config["gamescope_flags"] = "--rt"
         self.config.raw_system_config["gamescope"] = True
         self.config.update_cascaded_config()
         self.system_box = SystemConfigBox("game", self.config)
@@ -62,7 +61,7 @@ class TestFlagsBox(TestCase):
             async_call.call_args.args[1](profile, None)
 
     def test_shows_what_is_already_configured(self):
-        self.assertEqual(self.box.raw_config, {"env:DXVK_HDR": True, "gamescope:--rt": True})
+        self.assertEqual(self.box.raw_config, {"env:DXVK_HDR": True})
 
     def test_change_is_saved_where_lutris_keeps_it(self):
         self.box.get_widget_generator().on_changed("dxvk:dxvk.maxFrameRate", "60")

@@ -1,11 +1,14 @@
 from unittest import TestCase
 from unittest.mock import patch
 
+from gi.repository import Gtk
+
 from lutris.config import LutrisConfig
 from lutris.gui.config import game_tools_box
 from lutris.gui.config.boxes import SystemConfigBox
 from lutris.gui.config.flags_box import _get_warning
 from lutris.gui.config.game_tools_box import GameToolsBox
+from lutris.runner_interpreter import get_gamescope_args
 from lutris.util import game_tools
 from lutris.util.test_config import setup_test_environment
 
@@ -24,7 +27,7 @@ class TestGameToolsBox(TestCase):
             self.addCleanup(patcher.stop)
         self.config = LutrisConfig(runner_slug="wine", level="game")
         self.raw = self.config.raw_system_config
-        self.raw.update({"env": {"A": "1"}, "gamescope": True, "gamescope_flags": "--rt"})
+        self.raw.update({"env": {"A": "1"}, "gamescope": True, "gamescope_rt": True})
         self.config.update_cascaded_config()
         self.changed = []
         self.box = GameToolsBox("game", self.config, self.changed.append)
@@ -73,14 +76,58 @@ class TestGameToolsBox(TestCase):
         self.assertTrue(self.is_shown("gamescope"))
         self.assertIs(self.raw["gamescope"], False)
 
-    def test_custom_settings_and_switches_agree(self):
+    @property
+    def entry(self):
+        return self.generator.wrappers["gamescope_flags"].get_children()[-1]
+
+    def test_switches_have_a_setting_of_their_own(self):
         self.generator.on_changed("gamescope:--adaptive-sync", True)
-        self.assertEqual(self.raw["gamescope_flags"], "--rt --adaptive-sync")
-        entry = self.generator.wrappers["gamescope_flags"].get_children()[-1]
-        self.assertEqual(entry.get_text(), "--rt --adaptive-sync")
-        self.generator.on_changed("gamescope_flags", "--adaptive-sync")
-        self.assertFalse(self.generator.wrappers["gamescope:--rt"].get_children()[-1].get_active())
-        self.assertEqual(self.raw["gamescope_flags"], "--adaptive-sync")
+        self.assertIs(self.raw["gamescope_adaptive_sync"], True)
+        self.assertNotIn("gamescope_flags", self.raw)
+        self.generator.on_changed("gamescope:--adaptive-sync", False)
+        self.assertNotIn("gamescope_adaptive_sync", self.raw)
+
+    def test_switch_of_the_runner_can_be_turned_off(self):
+        self.config.runner_level["system"] = {"gamescope_adaptive_sync": True}
+        self.config.update_cascaded_config()
+        self.box.update_widgets()
+        self.generator.on_changed("gamescope:--adaptive-sync", False)
+        self.assertIs(self.config.system_config["gamescope_adaptive_sync"], False)
+
+    def test_custom_settings_are_tidied_when_the_page_is_shown(self):
+        text = "--unknown 5 --adaptive-sync -r 60"
+        for end in range(1, len(text) + 1):
+            self.entry.set_text(text[:end])
+        while Gtk.events_pending():  # changes are saved at idle time
+            Gtk.main_iteration()
+        self.assertEqual(self.raw["gamescope_flags"], text)
+        self.box.update_widgets()
+        self.assertEqual(self.entry.get_text(), "--unknown 5")
+        self.assertEqual(self.raw["gamescope_flags"], "--unknown 5")
+        self.assertIs(self.raw["gamescope_adaptive_sync"], True)
+        self.assertEqual(self.raw["gamescope_fps_limiter"], "60")
+
+    def test_existing_settings_move_to_their_own_option(self):
+        self.raw.update({"gamescope_flags": "-W 2560 -H 1440 -b --rt --unknown", "gamescope_window_mode": "-f"})
+        self.config.update_cascaded_config()
+        self.box.update_widgets()
+        self.assertEqual(self.raw["gamescope_output_res"], "2560x1440")
+        self.assertEqual(self.raw["gamescope_window_mode"], "-b")  # gamescope used the last one
+        self.assertEqual(self.raw["gamescope_flags"], "--unknown")
+
+    def test_command_line(self):
+        names = NAMES | {"--filter"}
+        config = {
+            "gamescope_rt": True,
+            "gamescope_filter": "nis",
+            "gamescope_adaptive_sync": False,
+            "gamescope_steam": True,  # not in this gamescope
+            "gamescope_flags": "--unknown 5",
+        }
+        with patch("lutris.runner_interpreter.get_gamescope_names", return_value=names):
+            command = get_gamescope_args(["game"], config)
+        self.assertEqual(sorted(command[1:4]), ["--filter", "--rt", "nis"])
+        self.assertEqual(command[4:], ["--unknown", "5", "--", "game"])
 
     def test_wrappers_go_in_the_command_prefix(self):
         self.raw["prefix_command"] = "konsole -e"
@@ -128,7 +175,7 @@ class TestGameToolsBox(TestCase):
         self.assertFalse(self.is_shown("gamescope"))
 
     def test_set_flag_without_effect_is_explained(self):
-        self.raw["gamescope_flags"] = "--hdr-itm-enabled"
+        self.raw["gamescope_hdr_itm_enabled"] = True
         self.config.update_cascaded_config()
         self.box.update_widgets()
         self.assertTrue(self.is_shown("gamescope:--hdr-itm-enabled"))

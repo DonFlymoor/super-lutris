@@ -5,6 +5,7 @@ import shlex
 import stat
 
 from lutris.util import cache_single, system
+from lutris.util.gamescope_options import get_arguments, get_gamescope_names
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
@@ -98,9 +99,12 @@ def get_gamescope_args(launch_arguments, system_config):
         launch_arguments.insert(0, system_config["gamescope_fsr_sharpness"])
         launch_arguments.insert(0, "--fsr-sharpness")
         launch_arguments[0:0] = _get_gamescope_fsr_option()
+    # Custom Settings come after these, so that they win
+    own_arguments = get_arguments(system_config, get_gamescope_names())
     if system_config.get("gamescope_flags"):
         gamescope_flags = shlex.split(system_config["gamescope_flags"])
         launch_arguments = gamescope_flags + launch_arguments
+    launch_arguments = own_arguments + launch_arguments
     if system_config.get("gamescope_window_mode"):
         gamescope_window_mode = system_config["gamescope_window_mode"]
         launch_arguments.insert(0, gamescope_window_mode)

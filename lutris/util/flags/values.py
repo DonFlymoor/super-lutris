@@ -1,15 +1,13 @@
-"""Reads and writes flags in the settings Lutris already has.
+"""Reads and writes flags in the system options.
 
-There is no storage of its own here. Variables are in the 'Environment variables' table of the System
-options, gamescope's options in 'Custom Settings', and both reach the game the way they always did.
-Some variables hold several settings, like DXVK_CONFIG; those are taken apart and put together here.
+Variables are in the 'Environment variables' table, where they reach the game the way they always did. Some hold
+several settings, like DXVK_CONFIG; those are taken apart and put together here. Each of gamescope's options has a
+system option, like the ones Lutris already had, and get_gamescope_args() passes them on.
 """
 
-import shlex
 from typing import Any
 
 from lutris.util.flags.catalog import Flag
-from lutris.util.flags.curated import GAMESCOPE_SHORT
 
 # target: (variable, separator between settings, what to put between name and value)
 PACKED = {
@@ -38,34 +36,19 @@ def _pack(target: str, items: Settings) -> str:
     return separator.join(name if value is None else name + equals + value for name, value in items)
 
 
-def _split_arguments(text: str) -> list[str]:
-    try:
-        return shlex.split(text)
-    except ValueError:  # unbalanced quotes
-        return text.split()
-
-
-def _find_argument(arguments: list[str], flag: Flag) -> tuple[int, int, str] | None:
-    """Where a gamescope option is: its index, how many arguments it takes up, and its value."""
-    names = (flag.name, GAMESCOPE_SHORT.get(flag.name, flag.name))
-    for index in range(len(arguments) - 1, -1, -1):  # the last one wins
-        name, equals, value = arguments[index].partition("=")
-        if name in names:
-            if flag.type == "flag":
-                return index, 1, "1"
-            if equals:
-                return index, 1, value
-            if index + 1 < len(arguments):
-                return index, 2, arguments[index + 1]
-            return index, 1, ""
-    return None
+def get_gamescope_option(name: str) -> str:
+    """The system option for one of gamescope's, named like Lutris' own: --adaptive-sync is
+    gamescope_adaptive_sync"""
+    return "gamescope_" + name.lstrip("-").replace("-", "_")
 
 
 def get_value(flag: Flag, system_config: dict[str, Any]) -> str | None:
     """The flag's value, or None if it isn't set. Flags without a value of their own have '1'."""
     if flag.target == "gamescope":
-        found = _find_argument(_split_arguments(system_config.get("gamescope_flags") or ""), flag)
-        return found[2] if found else None
+        value = system_config.get(get_gamescope_option(flag.name))
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        return str(value) if value else None
     env = system_config.get("env") or {}
     if flag.target in PACKED:
         for name, value in _unpack(flag.target, str(env.get(PACKED[flag.target][0]) or "")):
@@ -80,13 +63,11 @@ def set_value(flag: Flag, system_config: dict[str, Any], raw_system_config: dict
     """Set or, with None, remove a flag. 'system_config' has the values from all levels, and
     'raw_system_config' is the level to change. Follow this with update_cascaded_config()."""
     if flag.target == "gamescope":
-        arguments = _split_arguments(system_config.get("gamescope_flags") or "")
-        while found := _find_argument(arguments, flag):
-            index, count, _value = found
-            del arguments[index : index + count]
-        if value is not None:
-            arguments += [flag.name] if flag.type == "flag" else [flag.name, value]
-        _set_or_remove(raw_system_config, "gamescope_flags", shlex.join(arguments))
+        option = get_gamescope_option(flag.name)
+        if value is None:
+            raw_system_config.pop(option, None)
+        else:
+            raw_system_config[option] = not is_off(value) if flag.type == "flag" else value
         return
 
     env = dict(raw_system_config.get("env") or {})

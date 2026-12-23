@@ -105,7 +105,7 @@ def get_flag_options(profile: Profile, system_config: dict[str, Any], runner: st
 
 
 class MappedConfigBox(ConfigBox):
-    """A page of flags, whose values are in environment variables and gamescope's custom settings. The
+    """A page of flags, whose values are in environment variables or system options. The
     values are copied from there for the widgets, and store() puts them back."""
 
     config_section = "mapped"
@@ -161,7 +161,7 @@ class MappedConfigBox(ConfigBox):
         self._store_flag(flag, value)
         self._refresh_values()
         if self.on_setting_changed:
-            self.on_setting_changed("gamescope_flags" if flag.target == "gamescope" else "env")
+            self.on_setting_changed("env")
 
     def _refresh_values(self) -> None:
         self.config.clear()
@@ -178,7 +178,7 @@ class MappedConfigBox(ConfigBox):
             text = switch[0] if value else switch[1] if flag.name in DEFAULT_ON else None
         set_value(flag, config.system_config, config.raw_system_config, text)
         config.update_cascaded_config()
-        if switch and value is False and flag.type != "flag" and text is None:
+        if switch and value is False and text is None and (flag.type != "flag" or flag.target == "gamescope"):
             if not is_off(get_value(flag, config.system_config) or ""):  # it is on for the whole runner or system
                 set_value(flag, config.system_config, config.raw_system_config, switch[1])
                 config.update_cascaded_config()

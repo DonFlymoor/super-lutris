@@ -88,6 +88,9 @@ class TestSuggestions(ConfigCase):
         self.assertIsNone(find_steam_game("nothing"))
 
     def test_ticking_uses_the_existing_options(self):
+        names_patch = patch("lutris.util.gamescope_options.get_gamescope_names", return_value={"--rt"})
+        names_patch.start()
+        self.addCleanup(names_patch.stop)
         config = self.make_config("wine")
         command = 'A="1 2" gamemoderun gamescope -W 2560 -H=1440 -b --rt -- konsole -e %command% -novid -w 5'
         self.assertFalse(is_enabled(command, config))
@@ -95,7 +98,7 @@ class TestSuggestions(ConfigCase):
         self.assertTrue(is_enabled(command, config))
         self.assertEqual(config.raw_system_config["env"], {"A": "1 2"})
         self.assertIs(config.raw_system_config["gamemode"], True)
-        self.assertEqual(config.raw_system_config["gamescope_flags"], "--rt")
+        self.assertIs(config.raw_system_config["gamescope_rt"], True)
         self.assertEqual(config.raw_system_config["gamescope_output_res"], "2560x1440")
         self.assertEqual(config.raw_system_config["gamescope_window_mode"], "-b")
         self.assertEqual(config.raw_system_config["prefix_command"], "konsole -e")

@@ -6,7 +6,6 @@ from lutris.util.gamescope_options import (
     SHARPNESS,
     SIMPLE,
     extract,
-    get_custom_settings_warning,
     get_filter_warning,
 )
 
@@ -30,6 +29,12 @@ class TestExtract(TestCase):
         )
         self.assertEqual(rest, ["--rt"])
 
+    def test_switches_of_the_installed_gamescope(self):
+        self.assertEqual(
+            extract(["--rt", "-F", "nis", "--unknown"], {"--rt", "--filter"}),
+            ({"gamescope_rt": True, "gamescope_filter": "nis"}, ["--unknown"]),
+        )
+
     def test_what_does_not_fit_stays(self):
         for text in ("-W 1280", "-F nis --sharpness 5", "-F fsr"):
             self.assertEqual(extract(text.split()), ({}, text.split()))
@@ -40,16 +45,6 @@ class TestConflicts(TestCase):
         names = {flag.name for flag in get_catalog().values() if flag.target == "gamescope"}
         for own in (*SIMPLE, SHARPNESS):
             self.assertFalse(names & set(own))
-
-    def test_custom_settings(self):
-        def warn(flags, **others):
-            return get_custom_settings_warning("gamescope_flags", make_config(gamescope_flags=flags, **others))
-
-        self.assertIsNone(warn("--rt --adaptive-sync", gamescope_window_mode="-f"))
-        self.assertIsNone(warn("-f", gamescope_window_mode="-f"))
-        self.assertIn("Window Mode", warn("-b", gamescope_window_mode="-f"))
-        self.assertIn("Output Resolution", warn("-W 1 -H 2", gamescope_output_res="3x4"))
-        self.assertIn("FSR Level", warn("--filter nis", gamescope_fsr_sharpness="2"))
 
     def test_filter(self):
         self.assertIsNone(get_filter_warning("", make_config()))

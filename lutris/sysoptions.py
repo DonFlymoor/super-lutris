@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, cast
 from lutris import runners
 from lutris.util import linux, system
 from lutris.util.display import DISPLAY_MANAGER, SCREEN_SAVER_INHIBITOR, is_compositing_enabled, is_display_x11
-from lutris.util.gamescope_options import get_custom_settings_warning
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.launch_string import split
 from lutris.util.sniper import get_sniper_run_command
@@ -386,14 +385,14 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "tool": "gamescope",
         "option": "gamescope_flags",
         "label": _("Custom Settings"),
-        "warning": get_custom_settings_warning,
         "advanced": True,
         "type": "string",
         "conditional_on": "gamescope",
         "visible": _is_gamescope_enabled,
         "condition": system.can_find_executable("gamescope"),
         "help": _(
-            "Set additional flags for gamescope (if available).\nSee 'gamescope --help' for a full list of options."
+            "Only for gamescope options that have no setting here. Others move to their own setting.\n"
+            "See 'gamescope --help' for a full list of options."
         ),
     },
     {

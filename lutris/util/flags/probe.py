@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from lutris import settings
 from lutris.util import cache_single, system
 from lutris.util.flags.catalog import Flag, Version, get_catalog, parse_version
+from lutris.util.gamescope_options import get_gamescope_names
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.log import logger
 from lutris.util.wine import proton
@@ -185,15 +186,6 @@ def identify_proton(proton_dir: str) -> str:
         if name.startswith(prefix):
             return family
     return ""
-
-
-@cache_single
-def get_gamescope_names() -> set[str]:
-    """The options the installed gamescope has."""
-    if not system.can_find_executable("gamescope"):
-        return set()
-    stdout, stderr = system.execute_with_error(["gamescope", "--help"])
-    return set(re.findall(r"--[a-z][a-z0-9-]+", stdout + stderr))
 
 
 @cache_single

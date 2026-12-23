@@ -113,10 +113,10 @@ RULES: list[tuple[str, str, str, Check]] = [
     ("gamescope", "^--hdr-itm-(sdr|target)", _("'Turn SDR into HDR'"), _flag("gamescope:--hdr-itm-enabled")),
     # Gamescope's own modes. On a desktop it runs in a window of the session
     ("gamescope", "^--vr-", _("the OpenVR backend"),
-     lambda s: "openvr" in str(s.system_config.get("gamescope_flags") or "")),
+     lambda s: s.system_config.get("gamescope_backend") == "openvr"),
     ("gamescope", "^--(prefer-output|default-touch-mode|generate-drm-mode|immediate-flips|mura-map|disable-layers|"
      "debug-layers|force-composition|force-orientation)", _("gamescope to run without a desktop"),
-     lambda s: "drm" in str(s.system_config.get("gamescope_flags") or "")),
+     lambda s: s.system_config.get("gamescope_backend") == "drm"),
     ("gamescope", "^--reshade-technique", _("a ReShade effect"), _flag("gamescope:--reshade-effect")),
     # GPUs
     ("proton", "DLSS|STREAMLINE|NGX|NVAPI|NVIDIA|VKREFLEX", _("an NVIDIA GPU"), lambda s: s.gpu == "nvidia"),
