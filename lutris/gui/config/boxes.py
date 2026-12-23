@@ -95,6 +95,10 @@ class ConfigBox(AdvancedSettingsBox):
         self._filter = value
         self._filter_text = value.casefold()
         self.update_widgets()
+        for frame in self._widget_generator.section_frames if self._widget_generator else []:
+            if frame.expander:
+                # Unfold it for a search, or what was found would stay out of sight
+                frame.expander.set_expanded(bool(value))
 
     def generate_top_info_box(self, text):
         """Add a top section with general help text for the current tab"""
@@ -237,6 +241,11 @@ class RunnerBox(ConfigBox):
         # Better safe than sorry - we search of Wine versions in directories
         # we do not control, so let's keep up to date more aggresively.
         clear_wine_version_cache()
+        for option in self.options:
+            key = option["option"]
+            if self.lutris_config.raw_runner_config.get(key) in option.get("obsolete_values", ()):
+                del self.lutris_config.raw_runner_config[key]
+                self.lutris_config.update_cascaded_config()
         return super().generate_widgets()
 
 

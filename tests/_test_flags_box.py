@@ -115,11 +115,11 @@ class TestFlagsBox(TestCase):
         generator = self.box.get_widget_generator()
         self.assertEqual(generator.section_frames[-1].section, UNDOCUMENTED)
         self.assertTrue(generator.section_frames[-1].get_visible())
-        self.assertFalse(generator.expander.get_expanded())
+        self.assertFalse(generator.section_frames[-1].expander.get_expanded())
         self.box.filter = "one_time"
-        self.assertTrue(generator.expander.get_expanded())
+        self.assertTrue(generator.section_frames[-1].expander.get_expanded())
         self.box.filter = ""
-        self.assertFalse(generator.expander.get_expanded())
+        self.assertFalse(generator.section_frames[-1].expander.get_expanded())
 
     def test_switches(self):
         env = self.config.raw_system_config["env"]

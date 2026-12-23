@@ -58,6 +58,7 @@ def make_option(flag: Flag, profile: Profile, is_supported: bool, is_set: bool =
         "label": get_title(flag, description),
         "section": IN_USE if is_set or not is_supported else group,
         "group": group,
+        "folded": group == UNDOCUMENTED and is_supported and not is_set,
         "type": "string",
         "default": "",
         "help": "\n\n".join(details),
@@ -179,7 +180,6 @@ class FlagsBox(ConfigBox):
         self.raw_config = self._read_values(self.lutris_config.raw_system_config)
         self._widget_generator = FlagWidgetGenerator(self)
         super().generate_widgets()
-        self._widget_generator.fold_section(UNDOCUMENTED)
 
     @staticmethod
     def _read_values(system_config: dict[str, Any]) -> dict[str, Any]:
@@ -189,13 +189,6 @@ class FlagsBox(ConfigBox):
             if value is not None:
                 values[key] = not is_off(value) if get_switch_values(flag) else value
         return values
-
-    @ConfigBox.filter.setter  # type:ignore[attr-defined]
-    def filter(self, value: str) -> None:
-        ConfigBox.filter.fset(self, value)  # type:ignore[attr-defined]
-        if self._widget_generator and self._widget_generator.expander:
-            # Unfold it for a search, or what was found would stay out of sight
-            self._widget_generator.expander.set_expanded(bool(value))
 
     def update_widgets(self) -> None:
         if self._shown and self._shown != self._get_state():
@@ -238,19 +231,6 @@ class FlagsBox(ConfigBox):
 
 
 class FlagWidgetGenerator(ConfigWidgetGenerator):
-    expander: Gtk.Expander | None = None
-
-    def fold_section(self, section: str) -> None:
-        """Put the content of a section in an expander, closed at first"""
-        for frame in self.section_frames:
-            if frame.section == section:
-                self.expander = Gtk.Expander(label=section, visible=True, margin=6)
-                frame.set_label(None)
-                frame.remove(frame.vbox)
-                self.expander.add(frame.vbox)
-                frame.add(self.expander)
-                self.expander.set_expanded(bool(self.parent.filter))
-
     def build_option_widget(self, option: dict[str, Any], widget: Gtk.Widget | None, **kwargs: Any) -> Any:
         """Break long names between lines without a hyphen, which would look like part of the name."""
         super().build_option_widget(option, widget, **kwargs)

@@ -116,7 +116,7 @@ class WidgetGenerator(ABC):
             if option.get("section") != self._current_section:
                 self._current_section = option.get("section")
                 if self._current_section:
-                    frame = SectionFrame(self._current_section, visible=True)
+                    frame = SectionFrame(self._current_section, folded=bool(option.get("folded")), visible=True)
                     self.section_frames.append(frame)
                     self._current_parent = frame.vbox
                     self.parent.pack_start(frame, False, False, 0)
@@ -357,9 +357,9 @@ class WidgetGenerator(ABC):
                 return None
             elif isinstance(to_convert, str):
                 text = to_convert.casefold().strip()
-                if text == "true":
+                if text in ("true", "y"):
                     return True
-                elif text == "false":
+                elif text in ("false", "n"):
                     return False
                 else:
                     return None
@@ -747,7 +747,10 @@ class WidgetGenerator(ABC):
 
     def get_default(self, option: dict[str, Any]) -> Any:
         """Returns the default value from the option; if it is callable, this calls
-        it to get the actual default."""
+        it to get the actual default. An option can have 'effective_default' instead, which is
+        what applies when nothing is set; it is shown, but doesn't end up in the configuration."""
+        if "effective_default" in option:
+            return self._evaluate_option("effective_default", default=None, option=option)
         return self._evaluate_option("default", default=None, option=option)
 
     def get_visibility(self, option: dict[str, Any]) -> bool:
@@ -828,11 +831,17 @@ class SectionFrame(Gtk.Frame):
     This leaves the content but removes the margins and borders and all that, so it looks
     like the frame was never there."""
 
-    def __init__(self, section, **kwargs):
-        super().__init__(label=section, **kwargs)
+    def __init__(self, section, folded=False, **kwargs):
+        super().__init__(label=None if folded else section, **kwargs)
         self.section = section
         self.vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True)
-        self.add(self.vbox)
+        self.expander: Gtk.Expander | None = None
+        if folded:
+            self.expander = Gtk.Expander(label=section, visible=True, margin=6)
+            self.expander.add(self.vbox)
+            self.add(self.expander)
+        else:
+            self.add(self.vbox)
         self.get_style_context().add_class("section-frame")
 
     def has_visible_children(self):

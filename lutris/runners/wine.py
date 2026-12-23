@@ -3,6 +3,7 @@
 # pylint: disable=too-many-lines
 import glob
 import os
+import re
 import shlex
 from collections.abc import Iterable
 from functools import lru_cache
@@ -39,7 +40,7 @@ from lutris.runners.commands.wine import (  # noqa: F401 pylint: disable=unused-
     winetricks,
 )
 from lutris.runners.runner import RunDataDict, Runner
-from lutris.util import system
+from lutris.util import extended_config, system
 from lutris.util.display import DISPLAY_MANAGER, get_default_dpi, is_display_x11
 from lutris.util.graphics import drivers, vkquery
 from lutris.util.http import HTTPError
@@ -125,20 +126,29 @@ def _has_wayland_switch(version: str) -> bool:
         return False
 
 
-# Values of Wine's 'X11 Driver' registry key
+# Values of Wine's 'X11 Driver' registry key, and their defaults in Wine's source
 X11_DRIVER_OPTIONS = {
-    "UseEGL": (_("X11: use EGL"), _("Use EGL instead of GLX for OpenGL. Wine 10.13 and newer.")),
-    "UseTakeFocus": (_("X11: take focus"), _("Turning this off can fix games that lose the keyboard focus.")),
-    "Managed": (_("X11: managed windows"), _("Let the window manager control Wine's windows.")),
-    "Decorated": (_("X11: window decorations"), _("Let the window manager decorate Wine's windows.")),
-    "GrabFullscreen": (_("X11: grab fullscreen"), _("Capture the mouse in fullscreen windows.")),
-    "GrabPointer": (_("X11: grab pointer"), _("Let games confine the mouse pointer.")),
-    "UseXRandR": (_("X11: use XRandR"), _("Let games change the display mode with XRandR.")),
+    "UseEGL": (_("Use EGL"), True, _("Use EGL instead of GLX for OpenGL. Wine 10.13 and newer.")),
+    "UseTakeFocus": (_("Take focus"), True, _("Turning this off can fix games that lose the keyboard focus.")),
+    "Managed": (_("Managed windows"), True, _("Let the window manager control Wine's windows.")),
+    "Decorated": (_("Window decorations"), True, _("Let the window manager decorate Wine's windows.")),
+    "GrabFullscreen": (_("Capture the mouse in fullscreen"), False, _("Capture the mouse in fullscreen windows.")),
+    "GrabPointer": (_("Let games confine the mouse"), True, _("Let games confine the mouse pointer.")),
+    "UseXRandR": (_("Use XRandR"), True, _("Let games change the display mode with XRandR.")),
     "EmulateModeset": (
-        _("X11: emulate mode changes"),
+        _("Emulate mode changes"),
+        False,
         _("Pretend to change the display mode instead of doing it. Wine 10.0 and newer."),
     ),
 }
+
+
+def _get_x11_driver_default(option_key: str, config: LutrisConfig) -> bool:
+    """What the selected Wine build does if the option isn't set"""
+    files_dir = get_runner_files_dir_for_version(config.runner_config.get("version") or "")
+    if option_key == "UseEGL" and files_dir and _is_egl_off_by_default(files_dir):
+        return False
+    return X11_DRIVER_OPTIONS[option_key][1]
 
 
 @lru_cache(maxsize=None)
@@ -150,6 +160,24 @@ def _get_x11_driver_options(files_dir: str) -> set[str]:
             with open(path, "rb") as library:
                 content += library.read()
     return {key for key in X11_DRIVER_OPTIONS if b"\0%s\0" % key.encode() in content}
+
+
+@lru_cache(maxsize=None)
+def _is_egl_off_by_default(files_dir: str) -> bool:
+    """True for the first versions that could use EGL, 10.13 to 10.16"""
+    for path in glob.glob(os.path.join(glob.escape(files_dir), "lib*", "wine", "x86_64-unix", "ntdll.so")):
+        with open(path, "rb") as library:
+            version = re.search(rb"\0(?:wine-)?(\d{1,2})\.(\d{1,2})(?:-rc\d)?[^\0]{0,60}\0", library.read())
+        if version:
+            return (int(version[1]), int(version[2])) < (10, 17)
+    return False
+
+
+def _to_registry_switch(value: Any) -> str | None:
+    """'Y' or 'N', or None for what isn't set. Earlier versions of these options saved those and 'auto'."""
+    if value in (True, "Y"):
+        return "Y"
+    return "N" if value in (False, "N") else None
 
 
 def _is_x11_driver_option_available(option_key: str, config: LutrisConfig) -> bool:
@@ -689,13 +717,16 @@ class wine(Runner):
             {
                 "option": key,
                 "label": label,
-                "type": "choice",
-                "choices": [(_("Auto"), "auto"), (_("On"), "Y"), (_("Off"), "N")],
+                "section": _("X11"),
+                "folded": True,
+                "type": "bool",
+                "effective_default": _get_x11_driver_default,
+                "obsolete_values": ("auto",),
                 "advanced": True,
                 "visible": _is_x11_driver_option_available,
                 "help": help_text,
             }
-            for key, (label, help_text) in X11_DRIVER_OPTIONS.items()
+            for key, (label, _default, help_text) in X11_DRIVER_OPTIONS.items()
         ),
         {
             "option": "overrides",
@@ -1221,8 +1252,8 @@ class wine(Runner):
             if not is_option_visible(self.runner_options, key, self.config):
                 logger.debug("Not applying '%s'; it is hidden for this configuration", key)
                 continue
-            if key in X11_DRIVER_OPTIONS and key not in self.runner_config:
-                # These have no default, so nobody set them here; winecfg or winetricks may have
+            if key in X11_DRIVER_OPTIONS:
+                self._apply_x11_driver_option(prefix_manager, path, key)
                 continue
             value = self.runner_config.get(key) or "auto"
             if not value or (value == "auto" and key not in managed_keys):
@@ -1252,6 +1283,24 @@ class wine(Runner):
         # We always configure the DPI, because if the user turns off DPI scaling, but it
         # had been on the only way to implement that is to save 96 DPI into the registry.
         prefix_manager.set_dpi(self.get_dpi())
+
+    def _apply_x11_driver_option(self, prefix_manager: WinePrefixManager, path: str, key: str) -> None:
+        """Write an option that is set. One that isn't is only cleared if Lutris wrote it earlier, as
+        winecfg or winetricks may have set it otherwise."""
+        written = list(self.config.extended.get("x11_driver") or [])
+        value = _to_registry_switch(self.runner_config.get(key))
+        if value:
+            prefix_manager.set_registry_key(path, key, value)
+        elif key in written:
+            prefix_manager.clear_registry_subkeys(path, [key])
+        if bool(value) != (key in written):
+            if value:
+                written.append(key)
+            else:
+                written.remove(key)
+            self.config.extended["x11_driver"] = written
+            if self.config.game_config_id:
+                extended_config.save(self.config.game_config_id, self.config.extended)
 
     def get_dpi(self) -> int | None:
         """Return the DPI to be used by Wine; returns None to allow Wine's own
