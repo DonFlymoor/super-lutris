@@ -1,7 +1,7 @@
 from unittest import TestCase
 
 from lutris.util.flags.catalog import Flag
-from lutris.util.flags.values import get_value, set_value
+from lutris.util.flags.values import get_environment, get_value, set_value, split_env
 
 ENV = Flag("dxvk", "env", "DXVK_HDR")
 DXVK = Flag("dxvk", "dxvk", "dxvk.maxFrameRate")
@@ -14,45 +14,52 @@ FILTER = Flag("gamescope", "gamescope", "--filter")
 
 class TestValues(TestCase):
     def set(self, config, flag, value):
-        set_value(flag, config, config, value)
+        set_value(flag, config, value)
         return config
 
-    def test_plain_variable(self):
-        config = self.set({"env": {"GAMEID": "umu-1"}}, ENV, "0")
-        self.assertEqual(config, {"env": {"GAMEID": "umu-1", "DXVK_HDR": "0"}})
-        self.assertEqual(get_value(ENV, config), "0")
-
-    def test_removing_the_last_variable_removes_the_table(self):
-        self.assertEqual(self.set({"env": {"DXVK_HDR": "1"}}, ENV, None), {})
-
-    def test_packed_settings_keep_what_is_there(self):
-        config = self.set({"env": {"DXVK_CONFIG": "dxgi.syncInterval = 0"}}, DXVK, "60")
-        self.assertEqual(config["env"]["DXVK_CONFIG"], "dxgi.syncInterval = 0;dxvk.maxFrameRate = 60")
-        self.assertEqual(get_value(DXVK, config), "60")
-        self.assertEqual(self.set(config, DXVK, None)["env"]["DXVK_CONFIG"], "dxgi.syncInterval = 0")
-
-    def test_packed_flags_have_no_value(self):
-        config = self.set({"env": {"VKD3D_CONFIG": "nodxr"}}, VKD3D, "1")
-        self.assertEqual(config["env"]["VKD3D_CONFIG"], "nodxr,single_queue")
-        self.assertEqual(get_value(VKD3D, config), "1")
-
-    def test_wined3d(self):
-        self.assertEqual(self.set({}, WINED3D, "vulkan"), {"env": {"WINE_D3D_CONFIG": "renderer=vulkan"}})
-
-    def test_mangohud_still_reads_the_users_file(self):
-        config = self.set({}, MANGOHUD, "60")
-        self.assertEqual(config["env"]["MANGOHUD_CONFIG"], "read_cfg,fps_limit=60")
-        self.assertEqual(self.set(config, MANGOHUD, None), {})
-
-    def test_gamescope_options_are_system_options(self):
+    def test_each_flag_is_a_system_option(self):
         config = self.set({}, VRR, "1")
-        self.assertEqual(self.set(config, FILTER, "nis"), {"gamescope_adaptive_sync": True, "gamescope_filter": "nis"})
-        self.assertEqual((get_value(VRR, config), get_value(FILTER, config)), ("1", "nis"))
-        self.assertEqual(self.set(config, VRR, None), {"gamescope_filter": "nis"})
-        self.assertEqual(get_value(VRR, self.set({}, VRR, "0")), "0")
+        self.set(self.set(config, ENV, "0"), VKD3D, "1")
+        self.assertEqual(config, {"gamescope_adaptive_sync": True, "env:DXVK_HDR": "0", "vkd3d:single_queue": True})
+        self.assertEqual([get_value(flag, config) for flag in (VRR, ENV, VKD3D, FILTER)], ["1", "0", "1", None])
+        self.assertEqual(self.set(config, ENV, None), {"gamescope_adaptive_sync": True, "vkd3d:single_queue": True})
 
-    def test_changes_go_to_the_level_being_edited(self):
-        raw = {}
-        cascaded = {"env": {"VKD3D_CONFIG": "nodxr", "OTHER": "1"}}
-        set_value(VKD3D, cascaded, raw, "1")
-        self.assertEqual(raw, {"env": {"VKD3D_CONFIG": "nodxr,single_queue"}})
+    def test_environment(self):
+        config = {"env": {"GAMEID": "umu-1", "DXVK_CONFIG": "a.b = 1", "": "x"}}
+        self.set(self.set(config, ENV, "0"), DXVK, "60")
+        self.set(self.set(self.set(config, VKD3D, "1"), WINED3D, "vulkan"), MANGOHUD, "60")
+        self.assertEqual(
+            get_environment(config),
+            {
+                "GAMEID": "umu-1",
+                "DXVK_HDR": "0",
+                "DXVK_CONFIG": "a.b = 1;dxvk.maxFrameRate = 60",
+                "VKD3D_CONFIG": "single_queue",
+                "WINE_D3D_CONFIG": "renderer=vulkan",
+                "MANGOHUD_CONFIG": "read_cfg,fps_limit=60",
+            },
+        )
+        self.assertEqual(get_environment({"vkd3d:single_queue": False}), {})
+
+    def test_split_env(self):
+        env = {
+            "GAMEID": "umu-1",
+            "DXVK_HDR": 1,
+            "PROTON_LOG": "",
+            "PROTON_ENABLE_WAYLAND": "1",
+            "DXVK_CONFIG": "a.b = 1;dxvk.maxFrameRate = 60",
+            "MANGOHUD_CONFIG": "read_cfg,fps_limit=60",
+        }
+        options, others = split_env(env, "wine")
+        self.assertEqual(options, {"env:DXVK_HDR": "1", "dxvk:dxvk.maxFrameRate": "60", "mangohud:fps_limit": "60"})
+        self.assertEqual(
+            others, {"GAMEID": "umu-1", "PROTON_LOG": "", "PROTON_ENABLE_WAYLAND": "1", "DXVK_CONFIG": "a.b = 1"}
+        )
+        self.assertIn("env:PROTON_ENABLE_WAYLAND", split_env(env, "steam")[0])  # it has no such runner option
+        self.assertEqual(list(split_env(env, "wine", tools_only=True)[0]), ["mangohud:fps_limit"])
+
+    def test_the_game_gets_the_same_variables(self):
+        env = {"A": "1", "DXVK_HDR": "0", "VKD3D_CONFIG": "nodxr,single_queue", "DXVK_CONFIG": "dxvk.maxFrameRate = 60",
+               "MANGOHUD_CONFIG": "fps_limit=60"}  # fmt: skip
+        options, others = split_env(env, "wine")
+        self.assertEqual(get_environment({**options, "env": others}), env)

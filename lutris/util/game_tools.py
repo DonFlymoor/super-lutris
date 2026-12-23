@@ -1,13 +1,13 @@
 """The programs that can run with a game, for the Game Tools page.
 
-None of them needs a setting of its own: Lutris has options for gamescope, MangoHud and GameMode, vkBasalt is
-turned on by an environment variable, and the others go in front of the game in 'Command prefix'.
+Each has a system option. 'Command prefix' is for other programs; split_prefix() takes these out of it.
 """
 
 import glob
 from collections.abc import Callable
 from dataclasses import dataclass
 from gettext import gettext as _
+from typing import Any
 
 from lutris.util import launch_string, system
 
@@ -79,10 +79,20 @@ TOOLS = [
 ]
 
 
-def has_wrapper(prefix_command: str | None, command: str) -> bool:
-    return command in launch_string.split(prefix_command or "")
+def get_wrappers(system_config: dict[str, Any]) -> list[str]:
+    """The commands to put in front of the game"""
+    return [tool.command for tool in TOOLS if tool.command and system_config.get(tool.key) and tool.is_installed()]
 
 
-def set_wrapper(prefix_command: str | None, command: str, enabled: bool) -> str:
-    tokens = [token for token in launch_string.split(prefix_command or "") if token != command]
-    return " ".join([*tokens, command] if enabled else tokens)
+def split_prefix(tokens: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """The options for the tools in a command prefix, and what is left of it"""
+    keys = {tool.command: tool.key for tool in TOOLS if tool.command}
+    keys.update(gamemoderun="gamemode", mangohud="mangohud")
+    options: dict[str, Any] = {}
+    others = []
+    for token, following in zip(tokens, [*tokens[1:], ""]):
+        if token in keys and not following.startswith("-"):  # not if it has arguments
+            options[keys[token]] = True
+        else:
+            others.append(token)
+    return options, others

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from lutris import settings
 from lutris.config import LutrisConfig, rename_config
 from lutris.util import extended_config, launch_string
+from lutris.util.flags.values import get_environment
 from lutris.util.launch_args import find_steam_game, is_enabled, parse_suggestions, set_enabled
 from lutris.util.steam import launch_settings, managed_launch
 from tests.util._test_steam_launch_settings import CONFIG, LOCAL
@@ -109,6 +110,14 @@ class TestSuggestions(ConfigCase):
         self.assertNotIn("gamescope_output_res", config.raw_system_config)
         self.assertNotIn("env", config.raw_system_config)
 
+    def test_variables_with_a_control(self):
+        config = self.make_config("wine")
+        set_enabled("DXVK_HDR=1 game-performance %command%", config, True)
+        self.assertEqual(config.raw_system_config, {"env:DXVK_HDR": "1", "tool:game-performance": True})
+        self.assertTrue(is_enabled("DXVK_HDR=1 game-performance %command%", config))
+        set_enabled("DXVK_HDR=1 game-performance %command%", config, False)
+        self.assertEqual(config.raw_system_config, {})
+
     def test_other_arguments_stay(self):
         config = self.make_config("wine")
         config.raw_game_config["args"] = '-a "b c"'
@@ -117,6 +126,31 @@ class TestSuggestions(ConfigCase):
         self.assertEqual(config.raw_game_config["args"], '-a "b c" -novid')
         set_enabled("-novid", config, False)
         self.assertEqual(config.raw_game_config["args"], '-a "b c"')
+
+
+class TestOwnOptions(ConfigCase):
+    def write(self, name, system):
+        with open(os.path.join(self.folder.name, name), "w", encoding="utf-8") as config_file:
+            json.dump({"system": system}, config_file)
+
+    def test_levels_override_each_other(self):
+        self.write("system.yml", {"env": {"DXVK_HDR": "1", "PROTON_LOG": "1"}})
+        self.write("games/test-1.yml", {"env": {"DXVK_HDR": "0"}, "prefix_command": "gamemoderun"})
+        config = self.make_config("wine")
+        self.assertEqual(config.raw_system_config, {"env:DXVK_HDR": "0", "gamemode": True, "prefix_command": ""})
+        self.assertEqual(get_environment(config.system_config), {"DXVK_HDR": "0", "PROTON_LOG": "1"})
+
+    def test_global_options_keep_what_they_have_no_page_for(self):
+        self.write("system.yml", {"env": {"DXVK_HDR": "1", "ENABLE_VKBASALT": "1"}})
+        self.assertEqual(LutrisConfig().raw_system_config, {"env": {"DXVK_HDR": "1"}, "env:ENABLE_VKBASALT": "1"})
+
+    def test_saving_moves_what_was_typed(self):
+        config = self.make_config("wine")
+        config.raw_system_config["env"] = {"A": "1", "DXVK_HDR": "1"}
+        config.save()
+        with open(config.game_config_path, encoding="utf-8") as game_file:
+            self.assertIn("env:DXVK_HDR", game_file.read())
+        self.assertEqual(config.raw_system_config, {"env": {"A": "1"}, "env:DXVK_HDR": "1"})
 
 
 class TestExtendedConfig(ConfigCase):

@@ -11,7 +11,7 @@ from lutris.util.flags.catalog import get_catalog
 from lutris.util.flags.probe import Profile
 from lutris.util.flags.requirements import Situation, get_missing
 from lutris.util.flags.values import get_value
-from lutris.util.game_tools import TOOLS, Tool, has_wrapper, set_wrapper
+from lutris.util.game_tools import TOOLS, Tool
 from lutris.util.gamescope_options import extract, get_gamescope_names
 
 
@@ -73,7 +73,7 @@ class GameToolsBox(MappedConfigBox):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._system_keys = [option["option"] for option in sysoptions.system_options if "tool" in option]
-        self._wrappers = {tool.key: tool.command for tool in TOOLS if tool.command}
+        self._system_keys += [tool.key for tool in TOOLS if tool.command]
         text = _("The game tools you have installed. Turning one on shows its options.")
         if self.lutris_config.runner_slug == "steam":
             text += " " + _(
@@ -84,24 +84,23 @@ class GameToolsBox(MappedConfigBox):
         self._permanent_children = self.get_children()
 
     def _get_state(self) -> tuple:
-        keys = {*self._system_keys, "env", "prefix_command", "gpu"}
+        keys = {*self._system_keys, "env", "gpu"}
         return tuple(
             (key, repr(value))
             for key, value in sorted(self.lutris_config.system_config.items())
-            if key in keys or key.startswith("gamescope_")
+            if key in keys or key.startswith("gamescope_") or ":" in key
         )
 
     def generate_widgets(self) -> None:
         self._show_message("")
-        self._move_custom_settings()
+        self._tidy()
         self._shown = self._get_state()
         self.options = get_tool_options(self.lutris_config)
         self.show_options()
 
-    def update_widgets(self) -> None:
-        if self._shown:
-            self._move_custom_settings()
-        super().update_widgets()
+    def _tidy(self) -> None:
+        super()._tidy()
+        self._move_custom_settings()
 
     def _move_custom_settings(self) -> None:
         """Give what is in 'Custom Settings' to the options that Lutris has for it. Their value is replaced, as
@@ -127,15 +126,10 @@ class GameToolsBox(MappedConfigBox):
     def _read_values(self, system_config: dict[str, Any]) -> dict[str, Any]:
         values = super()._read_values(system_config)
         values.update({key: system_config[key] for key in self._system_keys if key in system_config})
-        for key, command in self._wrappers.items():
-            if has_wrapper(system_config.get("prefix_command"), command):
-                values[key] = True
         return values
 
     def store(self, key: str, value: Any) -> None:
-        if key in self._wrappers:
-            self._store_wrapper(self._wrappers[key], bool(value))
-        elif key in self._system_keys:
+        if key in self._system_keys:
             if value is None:
                 self.lutris_config.raw_system_config.pop(key, None)
             else:
@@ -145,9 +139,3 @@ class GameToolsBox(MappedConfigBox):
             self._store_flag(get_catalog()[key], value)
         self._refresh_values()
         self._shown = self._get_state()
-        if self.on_setting_changed and key.startswith(("tool:", "env:", "mangohud:")):
-            self.on_setting_changed("prefix_command" if key in self._wrappers else "env")
-
-    def _store_wrapper(self, command: str, enabled: bool) -> None:
-        prefix_command = self.lutris_config.system_config.get("prefix_command")
-        self._set_or_inherit("prefix_command", set_wrapper(prefix_command, command, enabled))

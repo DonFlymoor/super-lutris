@@ -14,6 +14,8 @@ from typing import Any
 from lutris.config import LutrisConfig
 from lutris.runner_interpreter import get_gamescope_args, get_mangohud_conf
 from lutris.util import extended_config, launch_string, system
+from lutris.util.flags.values import get_environment
+from lutris.util.game_tools import get_wrappers
 from lutris.util.launch_args import quote_env
 from lutris.util.launch_string import LaunchString
 from lutris.util.linux import LINUX_SYSTEM
@@ -27,11 +29,11 @@ def is_managed(extended: dict[str, Any]) -> bool:
 def get_lutris_options(config: LutrisConfig) -> LaunchString:
     """The game's options in Lutris, as launch options for Steam"""
     system_config = config.system_config
-    env = {name: value for name, value in (system_config.get("env") or {}).items() if name}
+    env = get_environment(system_config)
     command = [launch_string.COMMAND]
     mangohud, _mangohud_env = get_mangohud_conf(system_config)
     command = (mangohud or []) + command
-    command = shlex.split(system_config.get("prefix_command") or "") + command
+    command = shlex.split(system_config.get("prefix_command") or "") + get_wrappers(system_config) + command
     if system_config.get("gamemode") and LINUX_SYSTEM.gamemode_available():
         command.insert(0, "gamemoderun")
     if system_config.get("gamescope") and system.can_find_executable("gamescope"):

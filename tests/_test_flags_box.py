@@ -21,7 +21,7 @@ PROFILE = Profile(
 
 class TestFlagOptions(TestCase):
     def test_what_is_set_comes_first(self):
-        options = get_flag_options(PROFILE, {"env": {"DXVK_NVAPI_VKREFLEX": "1", "PROTON_LOG": "1"}})
+        options = get_flag_options(PROFILE, {"env:DXVK_NVAPI_VKREFLEX": "1", "env:PROTON_LOG": "1"})
         self.assertEqual({option["section"] for option in options[:2]}, {IN_USE})
         self.assertNotEqual(options[2]["section"], IN_USE)
         warning = next(option["warning"] for option in options if option["option"] == "env:DXVK_NVAPI_VKREFLEX")
@@ -63,29 +63,31 @@ class TestFlagsBox(TestCase):
     def test_shows_what_is_already_configured(self):
         self.assertEqual(self.box.raw_config, {"env:DXVK_HDR": True})
 
-    def test_change_is_saved_where_lutris_keeps_it(self):
+    def test_the_table_keeps_only_what_has_no_control(self):
         self.box.get_widget_generator().on_changed("dxvk:dxvk.maxFrameRate", "60")
-        self.assertEqual(
-            self.config.raw_system_config["env"],
-            {"GAMEID": "umu-1", "DXVK_HDR": "1", "DXVK_CONFIG": "dxvk.maxFrameRate = 60"},
-        )
+        raw = self.config.raw_system_config
+        self.assertEqual(raw["env"], {"GAMEID": "umu-1"})
+        self.assertEqual((raw["env:DXVK_HDR"], raw["dxvk:dxvk.maxFrameRate"]), ("1", "60"))
 
     def test_flags_of_tools_are_not_here(self):
         self.assertFalse([key for key in self.box.get_widget_generator().options if key.startswith("gamescope:")])
 
     def test_dlss_swapper_overrules_flags(self):
         key = "env:DXVK_NVAPI_DRS_NGX_DLSS_SR_OVERRIDE"
-        self.config.raw_system_config["prefix_command"] = "dlss-swapper"
+        self.config.raw_system_config["tool:dlss-swapper"] = True
         self.config.update_cascaded_config()
         with patch.object(flags_box, "get_missing", return_value=None):
             self.assertIn("DLSS Swapper", flags_box._get_warning(key, self.config))
 
-    def test_system_options_show_the_change(self):
-        # Otherwise editing the table there would bring the old variables back
-        self.box.get_widget_generator().on_changed("env:PROTON_LOG", True)
-        wrapper = self.system_box.get_widget_generator().wrappers["env"]
-        grid = wrapper.get_children()[-1]
-        self.assertEqual(dict(grid.get_data())["PROTON_LOG"], "1")
+    def test_what_is_typed_in_the_table_moves_here(self):
+        self.config.raw_system_config["env"]["PROTON_LOG"] = "1"
+        self.config.update_cascaded_config()
+        self.system_box.reload_option("env")
+        with patch.object(flags_box, "AsyncCall"):
+            self.box.update_widgets()
+        self.assertEqual(self.config.raw_system_config["env:PROTON_LOG"], "1")
+        grid = self.system_box.get_widget_generator().wrappers["env"].get_children()[-1]
+        self.assertEqual(dict(grid.get_data()), {"GAMEID": "umu-1"})
 
     def is_shown(self, key):
         return self.box.get_widget_generator().option_containers[key].get_visible()
@@ -117,25 +119,24 @@ class TestFlagsBox(TestCase):
         self.assertFalse(generator.section_frames[-1].expander.get_expanded())
 
     def test_switches(self):
-        env = self.config.raw_system_config["env"]
+        raw = self.config.raw_system_config
         generator = self.box.get_widget_generator()
         generator.on_changed("env:PROTON_LOG", True)
         generator.on_changed("env:PROTON_USE_PIPEWIRE", False)  # on by default
-        env = self.config.raw_system_config["env"]
-        self.assertEqual((env["PROTON_LOG"], env["PROTON_USE_PIPEWIRE"]), ("1", "0"))
+        self.assertEqual((raw["env:PROTON_LOG"], raw["env:PROTON_USE_PIPEWIRE"]), ("1", "0"))
         generator.on_changed("env:PROTON_LOG", False)
-        self.assertNotIn("PROTON_LOG", self.config.raw_system_config["env"])
+        self.assertNotIn("env:PROTON_LOG", raw)
 
     def test_off_overrules_the_runner(self):
-        self.config.runner_level["system"] = {"env": {"PROTON_LOG": "1"}}
+        self.config.runner_level["system"] = {"env:PROTON_LOG": "1"}
         self.config.update_cascaded_config()
         self.box.get_widget_generator().on_changed("env:PROTON_LOG", False)
-        self.assertEqual(self.config.raw_system_config["env"]["PROTON_LOG"], "0")
+        self.assertEqual(self.config.system_config["env:PROTON_LOG"], "0")
 
     def test_reset(self):
         generator = self.box.get_widget_generator()
         generator.reset_buttons["env:DXVK_HDR"].clicked()
-        self.assertEqual(self.config.raw_system_config["env"], {"GAMEID": "umu-1"})
+        self.assertNotIn("env:DXVK_HDR", self.config.raw_system_config)
         self.assertFalse(generator.reset_buttons["env:DXVK_HDR"].get_visible())
 
     def test_looks_again_after_the_version_changes(self):

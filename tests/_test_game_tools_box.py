@@ -129,45 +129,37 @@ class TestGameToolsBox(TestCase):
         self.assertEqual(sorted(command[1:4]), ["--filter", "--rt", "nis"])
         self.assertEqual(command[4:], ["--unknown", "5", "--", "game"])
 
-    def test_wrappers_go_in_the_command_prefix(self):
-        self.raw["prefix_command"] = "konsole -e"
+    def test_command_prefix_keeps_only_other_programs(self):
+        self.raw["prefix_command"] = "konsole -e game-performance gamemoderun"
         self.config.update_cascaded_config()
         self.box.update_widgets()
-        self.generator.on_changed("tool:game-performance", True)
-        self.assertEqual(self.raw["prefix_command"], "konsole -e game-performance")
-        self.assertEqual(self.changed, ["prefix_command"])
-        self.generator.on_changed("tool:game-performance", False)
         self.assertEqual(self.raw["prefix_command"], "konsole -e")
-
-    def test_wrapper_of_the_runner_can_be_turned_off(self):
-        self.config.runner_level["system"] = {"prefix_command": "game-performance"}
-        self.config.update_cascaded_config()
-        self.box.update_widgets()
+        self.assertIs(self.raw["gamemode"], True)
         self.assertTrue(self.box.config["tool:game-performance"])
-        self.generator.on_changed("tool:game-performance", False)
-        self.assertEqual(self.config.system_config["prefix_command"], "")
+        self.assertIn("prefix_command", self.changed)
+        with patch.object(game_tools, "TOOLS", game_tools_box.TOOLS):
+            self.assertEqual(game_tools.get_wrappers(self.config.system_config), ["game-performance"])
+            self.generator.on_changed("tool:game-performance", False)
+            self.assertEqual(game_tools.get_wrappers(self.config.system_config), [])
+
+    def test_tool_with_arguments_stays_in_the_prefix(self):
+        self.assertEqual(game_tools.split_prefix(["mangohud", "--dlsym"]), ({}, ["mangohud", "--dlsym"]))
 
     def test_vkbasalt_and_mangohud(self):
         self.assertFalse(self.is_shown("env:VKBASALT_CONFIG_FILE"))
         self.generator.on_changed("env:ENABLE_VKBASALT", True)
-        self.assertEqual(self.raw["env"], {"A": "1", "ENABLE_VKBASALT": "1"})
+        self.assertEqual((self.raw["env"], self.raw["env:ENABLE_VKBASALT"]), ({"A": "1"}, "1"))
         self.assertTrue(self.is_shown("env:VKBASALT_CONFIG_FILE"))
         self.generator.on_changed("mangohud", True)
         self.assertTrue(self.is_shown("mangohud:preset"))
         self.assertFalse(self.is_shown("mangohud:fps_limit"))  # not in gamescope
         self.generator.on_changed("mangohud:preset", "1")
-        self.assertEqual(self.raw["env"]["MANGOHUD_CONFIG"], "read_cfg,preset=1")
+        self.assertEqual(self.raw["mangohud:preset"], "1")
 
     def test_reset(self):
         self.generator.reset_buttons["gamescope"].clicked()
         self.assertNotIn("gamescope", self.raw)
         self.assertFalse(self.generator.reset_buttons["gamescope"].get_visible())
-
-    def test_gamemode_twice(self):
-        self.raw.update({"gamemode": True, "prefix_command": "gamemoderun"})
-        self.config.update_cascaded_config()
-        option = next(option for option in self.box.options if option["option"] == "gamemode")
-        self.assertIn("Command prefix", option["warning"]("gamemode", self.config))
 
     def test_search(self):
         self.box.filter = "adaptive"

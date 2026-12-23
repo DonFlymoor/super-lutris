@@ -8,7 +8,9 @@ from typing import Any, TypeAlias
 
 from lutris import settings, sysoptions
 from lutris.runners import InvalidRunnerError, import_runner
-from lutris.util import extended_config
+from lutris.util import extended_config, launch_string
+from lutris.util.flags.values import split_env
+from lutris.util.game_tools import split_prefix
 from lutris.util.log import logger
 from lutris.util.system import path_exists
 from lutris.util.yaml import read_yaml_from_file, write_yaml_to_file
@@ -192,9 +194,34 @@ class LutrisConfig:
         if self.runner_config_path:
             self.runner_level.update(read_yaml_from_file(self.runner_config_path))
         self.system_level.update(read_yaml_from_file(self.system_config_path))
+        for level in (self.system_level, self.runner_level, self.game_level):
+            self._use_own_options(level.get("system"))
 
         self.update_cascaded_config()
         self.update_raw_config()
+
+    def _use_own_options(self, system_config: dict[str, Any] | None) -> bool:
+        """'Environment variables' and 'Command prefix' are for what has no option of its own. Move the rest to
+        its option, so that each has one place and levels override each other. Returns whether there was any."""
+        if not system_config:
+            return False
+        options, env = split_env(system_config.get("env") or {}, self.runner_slug, self.level != "game")
+        tools, prefix = split_prefix(launch_string.split(system_config.get("prefix_command") or ""))
+        if options:
+            system_config["env"] = env
+            if not env:
+                del system_config["env"]
+        if tools:
+            system_config["prefix_command"] = " ".join(prefix)  # even if empty, as it overrides other levels
+        system_config.update({**options, **tools})
+        return bool(options or tools)
+
+    def use_own_options(self) -> bool:
+        """Do that for what was typed since the configuration was loaded"""
+        changed = self._use_own_options(self.raw_system_config)
+        if changed:
+            self.update_cascaded_config()
+        return changed
 
     def update_cascaded_config(self) -> None:
         if self.system_level.get("system") is None:
@@ -277,6 +304,7 @@ class LutrisConfig:
         if self.options_supported is not None:
             raise RuntimeError("LutrisConfig instances that are restricted to only some options can't be saved.")
 
+        self.use_own_options()
         if self.level == "system":
             config = self.system_level
             config_path: str = self.system_config_path

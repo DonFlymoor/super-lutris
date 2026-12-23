@@ -17,6 +17,7 @@ from lutris.monitored_command import MonitoredCommand
 from lutris.runners import RunnerInstallationError
 from lutris.util import flatpak, strings, system
 from lutris.util.extract import ExtractError, extract_archive
+from lutris.util.flags.values import get_environment
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
@@ -356,7 +357,7 @@ class Runner:  # pylint: disable=too-many-public-methods
             env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [runtime_ld_library_path, ld_library_path]))
 
         # Apply user overrides at the end
-        env.update(self.system_config.get("env") or {})
+        env.update(get_environment(self.system_config))
 
         return env
 

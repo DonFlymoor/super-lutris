@@ -5,6 +5,7 @@ import shlex
 import stat
 
 from lutris.util import cache_single, system
+from lutris.util.game_tools import get_wrappers
 from lutris.util.gamescope_options import get_arguments, get_gamescope_names
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
@@ -38,6 +39,7 @@ def get_launch_parameters(runner, gameplay_info):
             launch_arguments = mango_args + launch_arguments
             env.update(mango_env)
 
+    launch_arguments = get_wrappers(system_config) + launch_arguments
     prefix_command = system_config.get("prefix_command") or ""
     if prefix_command:
         launch_arguments = shlex.split(os.path.expandvars(prefix_command)) + launch_arguments

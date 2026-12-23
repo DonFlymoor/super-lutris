@@ -15,8 +15,8 @@ from lutris.util.flags.curated import DEFAULT_ON, RUNNER_OPTIONS
 from lutris.util.flags.presentation import IN_USE, ORDER, UNDOCUMENTED, get_group, get_title
 from lutris.util.flags.probe import Profile, get_profile
 from lutris.util.flags.requirements import Situation, get_missing
-from lutris.util.flags.values import PACKED, get_switch_values, get_value, is_off, set_value
-from lutris.util.game_tools import DLSS_SWAPPER, DLSS_SWAPPER_VARIABLES, TOOL_LAYERS, has_wrapper
+from lutris.util.flags.values import PACKED, get_environment, get_switch_values, get_value, is_off, set_value
+from lutris.util.game_tools import DLSS_SWAPPER, DLSS_SWAPPER_VARIABLES, TOOL_LAYERS
 from lutris.util.gamescope_options import get_filter_warning, get_framerate_warning
 from lutris.util.jobs import AsyncCall
 from lutris.util.steam.compat_tools import get_compat_tools
@@ -41,7 +41,7 @@ def _get_warning(key: str, config: LutrisConfig) -> str | None:
     missing = get_missing(flag, Situation(config))
     if missing:
         return _("This does nothing now. It needs %s.") % escape(missing, quote=False)
-    if flag.name in DLSS_SWAPPER_VARIABLES and has_wrapper(config.system_config.get("prefix_command"), DLSS_SWAPPER):
+    if flag.name in DLSS_SWAPPER_VARIABLES and config.system_config.get("tool:" + DLSS_SWAPPER):
         return _("Not used, because DLSS Swapper in the Game Tools sets this itself.")
     return WARNINGS[key](key, config) if key in WARNINGS else None
 
@@ -105,8 +105,8 @@ def get_flag_options(profile: Profile, system_config: dict[str, Any], runner: st
 
 
 class MappedConfigBox(ConfigBox):
-    """A page of flags, whose values are in environment variables or system options. The
-    values are copied from there for the widgets, and store() puts them back."""
+    """A page of flags, whose values are in system options. The values are copied from there for the widgets,
+    and store() puts them back."""
 
     config_section = "mapped"
 
@@ -133,7 +133,15 @@ class MappedConfigBox(ConfigBox):
         self._widget_generator = FlagWidgetGenerator(self)
         super().generate_widgets()
 
+    def _tidy(self) -> None:
+        """Move what was typed elsewhere to its option on this page"""
+        if self.lutris_config.use_own_options() and self.on_setting_changed:
+            self.on_setting_changed("env")
+            self.on_setting_changed("prefix_command")
+
     def update_widgets(self) -> None:
+        if self._shown:
+            self._tidy()
         if self._shown and self._shown != self._get_state():
             self.generate_widgets()
         else:
@@ -160,8 +168,6 @@ class MappedConfigBox(ConfigBox):
         flag = get_catalog()[key]
         self._store_flag(flag, value)
         self._refresh_values()
-        if self.on_setting_changed:
-            self.on_setting_changed("env")
 
     def _refresh_values(self) -> None:
         self.config.clear()
@@ -176,11 +182,11 @@ class MappedConfigBox(ConfigBox):
         if switch and value is not None:
             # 'Off' is the same as not set, and safer, as some programs only look whether a variable exists
             text = switch[0] if value else switch[1] if flag.name in DEFAULT_ON else None
-        set_value(flag, config.system_config, config.raw_system_config, text)
+        set_value(flag, config.raw_system_config, text)
         config.update_cascaded_config()
-        if switch and value is False and text is None and (flag.type != "flag" or flag.target == "gamescope"):
+        if switch and value is False and text is None:
             if not is_off(get_value(flag, config.system_config) or ""):  # it is on for the whole runner or system
-                set_value(flag, config.system_config, config.raw_system_config, switch[1])
+                set_value(flag, config.raw_system_config, switch[1])
                 config.update_cascaded_config()
 
     def filter_widget(self, option_container: Gtk.Widget) -> bool:
@@ -213,7 +219,7 @@ class FlagsBox(MappedConfigBox):
             for key, value in config.runner_config.items()
             if key.startswith(("version", "custom_wine_path", "dxvk", "vkd3d"))
         }
-        system_config = {key: config.system_config.get(key) for key in ("env", "prefix_command")}
+        system_config = {key: value for key, value in config.system_config.items() if key == "env" or ":" in key}
         return repr(runner_config), repr(system_config), self._get_compat_tool_dir()
 
     def _get_compat_tool_dir(self) -> str:
@@ -230,6 +236,7 @@ class FlagsBox(MappedConfigBox):
         return get_compat_tools().get(name, ("", ""))[1]
 
     def generate_widgets(self) -> None:
+        self._tidy()
         self._shown = self._get_state()
         self._show_message(_("Looking at what the selected version supports…"))
         config = self.lutris_config
@@ -238,7 +245,7 @@ class FlagsBox(MappedConfigBox):
             self._on_profile_loaded,
             config.runner_slug,
             {**config.runner_config, "compat_tool_dir": self._get_compat_tool_dir()},
-            dict(config.system_config.get("env") or {}),
+            get_environment(config.system_config),
         )
 
     def _on_profile_loaded(self, profile: Profile | None, error: Exception | None) -> None:

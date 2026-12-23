@@ -1,13 +1,15 @@
 """Reads and writes flags in the system options.
 
-Variables are in the 'Environment variables' table, where they reach the game the way they always did. Some hold
-several settings, like DXVK_CONFIG; those are taken apart and put together here. Each of gamescope's options has a
-system option, like the ones Lutris already had, and get_gamescope_args() passes them on.
+Each flag has an option of its own, like the ones Lutris already had. The 'Environment variables' table is for what
+has none; split_env() takes the others out of it. get_environment() makes the game's variables from both. Some hold
+several settings, like DXVK_CONFIG; those are taken apart and put together here.
 """
 
 from typing import Any
 
-from lutris.util.flags.catalog import Flag
+from lutris.util.flags.catalog import Flag, get_catalog
+from lutris.util.flags.curated import RUNNER_OPTIONS
+from lutris.util.game_tools import TOOL_LAYERS
 
 # target: (variable, separator between settings, what to put between name and value)
 PACKED = {
@@ -42,47 +44,75 @@ def get_gamescope_option(name: str) -> str:
     return "gamescope_" + name.lstrip("-").replace("-", "_")
 
 
+def get_option(flag: Flag) -> str:
+    return get_gamescope_option(flag.name) if flag.target == "gamescope" else flag.key
+
+
 def get_value(flag: Flag, system_config: dict[str, Any]) -> str | None:
     """The flag's value, or None if it isn't set. Flags without a value of their own have '1'."""
-    if flag.target == "gamescope":
-        value = system_config.get(get_gamescope_option(flag.name))
-        if isinstance(value, bool):
-            return "1" if value else "0"
-        return str(value) if value else None
-    env = system_config.get("env") or {}
-    if flag.target in PACKED:
-        for name, value in _unpack(flag.target, str(env.get(PACKED[flag.target][0]) or "")):
-            if name == flag.name:
-                return "1" if value is None else value
-        return None
-    value = env.get(flag.name)
-    return None if value is None else str(value)
+    value = system_config.get(get_option(flag))
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    return str(value) if value else None
 
 
-def set_value(flag: Flag, system_config: dict[str, Any], raw_system_config: dict[str, Any], value: str | None) -> None:
-    """Set or, with None, remove a flag. 'system_config' has the values from all levels, and
-    'raw_system_config' is the level to change. Follow this with update_cascaded_config()."""
-    if flag.target == "gamescope":
-        option = get_gamescope_option(flag.name)
-        if value is None:
-            raw_system_config.pop(option, None)
-        else:
-            raw_system_config[option] = not is_off(value) if flag.type == "flag" else value
-        return
-
-    env = dict(raw_system_config.get("env") or {})
-    if flag.target in PACKED:
-        variable = PACKED[flag.target][0]
-        text = str((system_config.get("env") or {}).get(variable) or "")
-        items = [item for item in _unpack(flag.target, text) if item[0] != flag.name]
-        if value is not None:
-            items.append((flag.name, None if flag.type == "flag" else value))
-        if items == [("read_cfg", None)]:
-            items = []
-        _set_or_remove(env, variable, _pack(flag.target, items))
+def set_value(flag: Flag, raw_system_config: dict[str, Any], value: str | None) -> None:
+    """Set or, with None, remove a flag. Follow this with update_cascaded_config()."""
+    if value is None:
+        raw_system_config.pop(get_option(flag), None)
     else:
-        _set_or_remove(env, flag.name, value)
-    _set_or_remove(raw_system_config, "env", env)
+        raw_system_config[get_option(flag)] = not is_off(value) if flag.type == "flag" else value
+
+
+def split_env(env: dict[str, Any], runner: str | None, tools_only: bool = False) -> tuple[dict[str, Any], dict]:
+    """The options for the variables that have a control, and the other variables. 'tools_only' is for the
+    runner's and global options, which have the Game Tools page but no Flags page."""
+
+    def has_control(key: str) -> bool:
+        flag = get_catalog().get(key)
+        if not flag or flag.layer in TOOL_LAYERS:
+            return bool(flag)
+        return not tools_only and (flag.name not in RUNNER_OPTIONS or runner == "steam")
+
+    options: dict[str, Any] = {}
+    others: dict[str, Any] = {}
+    targets = {variable: target for target, (variable, _separator, _equals) in PACKED.items()}
+    for name, value in env.items():
+        target = targets.get(name)
+        if target:
+            items = _unpack(target, str(value or ""))
+            if target == "mangohud" and ("read_cfg", None) not in items:
+                others[name] = value  # it replaces MangoHud.conf, and the options add to that
+                continue
+            own = [item for item in items if has_control(f"{target}:{item[0]}")]
+            options.update({f"{target}:{key}": True if setting is None else setting for key, setting in own})
+            items = [item for item in items if item not in own]
+            if items and items != [("read_cfg", None)]:
+                others[name] = _pack(target, items)
+        elif value not in (None, "") and has_control("env:" + name):
+            options["env:" + name] = str(value)
+        else:
+            others[name] = value
+    return options, others
+
+
+def get_environment(system_config: dict[str, Any]) -> dict[str, str]:
+    """The variables for the game, from the table and the options"""
+    env = {name: value for name, value in (system_config.get("env") or {}).items() if name}
+    packed: dict[str, Settings] = {}
+    for key, value in system_config.items():
+        flag = get_catalog().get(key) if ":" in key else None
+        if not flag or value in (None, False, ""):
+            continue
+        if flag.target in PACKED:
+            packed.setdefault(flag.target, []).append((flag.name, None if value is True else str(value)))
+        else:
+            env[flag.name] = "1" if value is True else str(value)
+    for target, items in packed.items():
+        variable, names = PACKED[target][0], {name for name, _value in items}
+        others = [item for item in _unpack(target, str(env.get(variable) or "")) if item[0] not in names]
+        env[variable] = _pack(target, others + items)
+    return env
 
 
 OFF_VALUES = {"", "0", "false", "off", "no"}
@@ -100,10 +130,3 @@ def get_switch_values(flag: Flag) -> tuple[str, str] | None:
     if flag.type == "bool" and not flag.choices:
         return ("True", "False") if flag.target == "dxvk" else ("1", "0")
     return ("1", "0") if flag.type == "flag" else None
-
-
-def _set_or_remove(config: dict[str, Any], key: str, value: Any) -> None:
-    if value:
-        config[key] = value
-    else:
-        config.pop(key, None)

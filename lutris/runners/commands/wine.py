@@ -15,6 +15,7 @@ from lutris.exceptions import MissingExecutableError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import import_runner
 from lutris.util import linux, system
+from lutris.util.flags.values import get_environment
 from lutris.util.log import logger
 from lutris.util.shell import get_shell_command
 from lutris.util.strings import split_arguments
@@ -191,9 +192,7 @@ def create_prefix(
         logger.warning("Proton is not compatible with 32-bit prefixes, forcing win64")
         arch = "win64"
 
-    # Copy this; everything below mutates 'wineenv', and system_config['env'] is the
-    # runner's live configuration, not a snapshot of it.
-    wineenv = dict(runner.system_config.get("env") or {})
+    wineenv = get_environment(runner.system_config)
     wineenv.update(
         {
             "WINEARCH": arch,
@@ -285,7 +284,7 @@ def winekill(prefix, arch=WINE_DEFAULT_ARCH, wine_path="", env=None, initial_pid
         # do the same, or settings like UMU_RUNTIME_UPDATE won't apply here.
         if not runner:
             runner = import_runner("wine")()
-        env = dict(runner.system_config.get("env") or {})
+        env = get_environment(runner.system_config)
         env.update({"WINEARCH": arch, "GAMEID": proton.DEFAULT_GAMEID})
         if prefix:
             env["WINEPREFIX"] = prefix

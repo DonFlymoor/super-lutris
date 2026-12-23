@@ -10,7 +10,6 @@ from lutris import runners
 from lutris.util import linux, system
 from lutris.util.display import DISPLAY_MANAGER, SCREEN_SAVER_INHIBITOR, is_compositing_enabled, is_display_x11
 from lutris.util.graphics.gpu import get_gpus
-from lutris.util.launch_string import split
 from lutris.util.sniper import get_sniper_run_command
 
 if TYPE_CHECKING:
@@ -105,13 +104,6 @@ def _is_cloud_sync_game(_option_key: str, config: "LutrisConfig") -> bool:
 
 def _is_gamescope_enabled(_option_key: str, config: "LutrisConfig") -> bool:
     return bool(config.system_config.get("gamescope"))
-
-
-def _get_gamemode_warning(_option_key: str, config: "LutrisConfig") -> str | None:
-    prefix_command = config.system_config.get("prefix_command") or ""
-    if config.system_config.get("gamemode") and "gamemoderun" in split(prefix_command):
-        return _("<b>Warning</b> 'Command prefix' in the System options starts GameMode too. One of them is enough.")
-    return None
 
 
 # Those with a 'tool' are shown under Game Tools instead of System options
@@ -415,7 +407,6 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     {
         "section": _("GameMode"),
         "tool": "gamemode",
-        "warning": _get_gamemode_warning,
         "option": "gamemode",
         "type": "bool",
         "default": linux.LINUX_SYSTEM.gamemode_available(),
@@ -492,7 +483,10 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "option": "env",
         "type": "mapping",
         "label": _("Environment variables"),
-        "help": _("Environment variables loaded at run time"),
+        "help": _(
+            "Environment variables loaded at run time.\n"
+            "Only for those that have no setting here. Others move to their own setting."
+        ),
     },
     {
         "section": _("Game execution"),
@@ -510,7 +504,10 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "type": "string",
         "label": _("Command prefix"),
         "advanced": True,
-        "help": _("Command line instructions to add in front of the game's execution command."),
+        "help": _(
+            "Command line instructions to add in front of the game's execution command.\n"
+            "Only for programs that are not in the Game Tools. Others move to their own setting."
+        ),
     },
     {
         "section": _("Game execution"),

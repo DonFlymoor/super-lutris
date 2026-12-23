@@ -8,7 +8,7 @@ from lutris.config import LutrisConfig
 from lutris.util import cache_single
 from lutris.util.flags.catalog import Flag, get_catalog
 from lutris.util.flags.curated import DEFAULT_ON
-from lutris.util.flags.values import get_value, is_off
+from lutris.util.flags.values import get_environment, get_value, is_off
 from lutris.util.graphics.gpu import get_gpus
 
 
@@ -23,7 +23,7 @@ class Situation:
         self.runner = config.runner_slug
         self.runner_config = config.runner_config
         self.system_config = config.system_config
-        self.env = config.system_config.get("env") or {}
+        self.env = get_environment(config.system_config)
         self.gamescope = _is_true(self.system_config.get("gamescope"))
         self.mangohud = _is_true(self.system_config.get("mangohud"))
         wants_hdr = self.runner == "wine" and _is_true(self.runner_config.get("proton_hdr"))

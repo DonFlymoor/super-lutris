@@ -12,6 +12,8 @@ from typing import Any, TypedDict
 from lutris.api import search_games
 from lutris.config import LutrisConfig
 from lutris.util import gamescope_options, launch_string
+from lutris.util.flags.values import split_env
+from lutris.util.game_tools import split_prefix
 
 PAGE_URL = "https://launchoptions.dev/game/%s"
 _COMMAND_LINE = re.compile(r"(--?|[+/])[A-Za-z]\S*(\s+\S+){0,3}$|[A-Z_][A-Z0-9_]*=\S")
@@ -91,11 +93,12 @@ def _split_wrapper(wrapper: list[str]) -> tuple[dict[str, Any], list[str], list[
         )
         del wrapper[start : end + 1]
         switches["gamescope"] = True
-    for name, option in (("gamemoderun", "gamemode"), ("mangohud", "mangohud")):
-        if name in wrapper:
-            wrapper.remove(name)
-            switches[option] = True
-    return switches, gamescope, wrapper
+    tools, wrapper = split_prefix(wrapper)
+    return {**switches, **tools}, gamescope, wrapper
+
+
+def _split_env(tokens: list[str], config: LutrisConfig) -> tuple[dict[str, Any], dict[str, Any]]:
+    return split_env(dict(launch_string.unquote(token).split("=", 1) for token in tokens), config.runner_slug)
 
 
 def _contains(text: str | None, tokens: list[str]) -> bool:
@@ -106,7 +109,8 @@ def is_enabled(command: str, config: LutrisConfig) -> bool:
     parts = launch_string.parse(command)
     switches, gamescope, wrapper = _split_wrapper(parts.wrapper)
     env = config.system_config.get("env") or {}
-    wanted = dict(launch_string.unquote(token).split("=", 1) for token in parts.env)
+    options, wanted = _split_env(parts.env, config)
+    switches.update(options)
     return (
         bool(parts.env or parts.wrapper or parts.args)
         and all(str(env.get(name)) == value for name, value in wanted.items())
@@ -134,10 +138,11 @@ def set_enabled(command: str, config: LutrisConfig, enabled: bool) -> list[tuple
     switches, gamescope, wrapper = _split_wrapper(parts.wrapper)
     system, game = config.raw_system_config, config.raw_game_config
     changed = []
-    if parts.env:
+    options, variables = _split_env(parts.env, config)
+    switches.update(options)
+    if variables:
         env = dict(system.get("env") or {})
-        for token in parts.env:
-            name, value = launch_string.unquote(token).split("=", 1)
+        for name, value in variables.items():
             if enabled:
                 env[name] = value
             else:
