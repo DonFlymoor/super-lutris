@@ -10,7 +10,9 @@ def _extra(layer: str, target: str, name: str, type_: str, help_text: str) -> di
 
 # Shown without the Advanced switch
 BASIC = {
-    "PROTON_NO_NTSYNC", "PROTON_USE_WOW64",
+    "PROTON_NO_NTSYNC", "PROTON_USE_WOW64", "PROTON_ENABLE_WAYLAND", "PROTON_ENABLE_HDR", "PROTON_NO_WM_DECORATION",
+    "PROTON_NVIDIA_LIBS", "NVPRESENT_QUEUE_FAMILY", "PROTON_FSR4_INDICATOR", "PROTON_LOG_DIR", "WINE_USE_TAKE_FOCUS",
+    "WINE_ENABLE_TIMEOUT_FIX", "--hdr-itm-sdr-nits", "--hdr-itm-target-nits", "PROTON_DXVK_GPLASYNC",
     "PROTON_DLSS_UPGRADE", "PROTON_DLSS_INDICATOR", "PROTON_FSR4_UPGRADE", "PROTON_XESS_UPGRADE",
     "PROTON_DXVK_LOWLATENCY", "PROTON_VKD3D_LOWLATENCY", "PROTON_USE_OPTISCALER", "PROTON_PREFER_SDL",
     "PROTON_HIDE_NVIDIA_GPU", "PROTON_LOG", "PROTON_FORCE_HDR", "PROTON_USE_PIPEWIRE", "PROTON_LOCAL_SHADER_CACHE",
@@ -35,13 +37,31 @@ HIDDEN = {
     "--borderless", "--hdr-enabled", "--mangoapp", "--force-grab-cursor", "--fsr-sharpness", "--sharpness",
     "--prefer-vk-device",
     "DRI_PRIME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES",
-    # Runner options: Graphics driver, Enable HDR, DXVK, DXVK-NVAPI, Esync, Fsync, FSR, debugging output
-    "PROTON_ENABLE_WAYLAND", "PROTON_USE_WAYLAND", "PROTON_ENABLE_HDR", "PROTON_USE_HDR", "PROTON_USE_WINED3D",
-    "PROTON_NO_ESYNC", "PROTON_NO_FSYNC", "WINE_FULLSCREEN_FSR", "DXVK_LOG_LEVEL",
+    # Older names of something else here
+    "PROTON_USE_WAYLAND", "PROTON_USE_HDR", "PROTON_USE_SDL",
     # Only for gamescope's or umu's own use
     "--help", "--version", "--ready-fd", "--stats-path", "--label", "--new-session-id", "--respawn", "PROTON_VERB",
     # The separate settings on the flags page end up in these
     "DXVK_CONFIG", "VKD3D_CONFIG", "WINE_D3D_CONFIG", "MANGOHUD_CONFIG",
+}  # fmt: skip
+
+# The Wine runner has options for these: Graphics driver, Enable HDR, DXVK, Esync, Fsync, FSR, debugging output.
+# Steam's has not, so they are only shown for Steam games.
+RUNNER_OPTIONS = {
+    "PROTON_ENABLE_WAYLAND", "PROTON_ENABLE_HDR", "PROTON_USE_WINED3D", "PROTON_NO_ESYNC", "PROTON_NO_FSYNC",
+    "WINE_FULLSCREEN_FSR", "DXVK_LOG_LEVEL",
+}  # fmt: skip
+
+# On unless they are turned off. Sources: dxvk.conf, where the default is the value given; proton READMEs
+DEFAULT_ON = {
+    "dxgi.enableHDR", "d3d9.hideIntelGpu", "d3d11.exposeDriverCommandLists", "dxvk.enableUnifiedImageLayouts",
+    "dxvk.enableImplicitResolves", "dxvk.enableNvRawAccessChains", "dxvk.enableNvCudaInterop", "d3d9.dpiAware",
+    "d3d9.supportDFFormats", "d3d9.supportX4R4G4B4", "d3d9.enumerateByDisplays", "d3d9.adapterGroups",
+    "d3d9.countLosableResources",
+    "DXVK_SHADER_CACHE", "DXVK_STATE_CACHE", "PROTON_FORCE_LARGE_ADDRESS_AWARE", "PROTON_USE_PIPEWIRE",
+    "PROTON_NVIDIA_NVML", "PROTON_DUALSENSE_BT_AS_USB", "PROTON_DUALSENSE_BT_HAPTICS", "PROTON_DUALSHOCK4_BT_AS_USB",
+    "PROTON_DUALSHOCK4_BT_AUDIO", "PROTON_SONY_AUTO_XINPUT", "PROTON_SONY_BT_STEADY_REPORTS",
+    "__GL_VRR_ALLOWED", "__GL_ALLOW_FXAA_USAGE", "__GL_SYNC_TO_VBLANK",
 }  # fmt: skip
 
 # gamescope's one-letter options, from its --help
@@ -74,8 +94,15 @@ TYPES = {
     "WINE_DISABLE_VULKAN_OPWR": "bool",
     "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER": "bool",
     "WINE_FULLSCREEN_INTEGER_SCALING": "bool",
-    # These take a version number too
-    "PROTON_LOG": "string",
+    # These take other values too, which can still be typed in the 'Environment variables' table
+    "PROTON_LOG": "bool",
+    "DXVK_NVAPI_VKREFLEX": "bool",
+    "WINEALSA_SPATIAL": "bool",
+    "WAYLAND_DEBUG": "bool",
+    "MESA_SHADER_CACHE_DISABLE": "bool",
+    "MESA_NO_ERROR": "bool",
+    "PROTON_DISABLE_LSTEAMCLIENT": "bool",
+    "PROTON_NO_STEAMINPUT": "bool",
 }
 
 

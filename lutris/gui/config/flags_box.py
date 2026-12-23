@@ -1,83 +1,78 @@
-"""The Flags tab: every flag the game's runner, graphics stack and desktop understand."""
+"""The Flags tab: the flags that work with the game's runner and settings, by purpose."""
 
 from collections.abc import Callable
 from gettext import gettext as _
 from html import escape
 from typing import Any
 
-from gi.repository import Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 from lutris.config import LutrisConfig
 from lutris.gui.config.boxes import ConfigBox, ConfigWidgetGenerator
 from lutris.gui.config.widget_generator import WidgetGenerator
 from lutris.util.flags.catalog import Flag, get_catalog
+from lutris.util.flags.curated import DEFAULT_ON, RUNNER_OPTIONS
+from lutris.util.flags.presentation import IN_USE, ORDER, UNDOCUMENTED, get_group, get_title
 from lutris.util.flags.probe import Profile, get_profile
-from lutris.util.flags.values import get_value, set_value
+from lutris.util.flags.requirements import Situation, get_missing
+from lutris.util.flags.values import PACKED, get_switch_values, get_value, is_off, set_value
 from lutris.util.gamescope_options import get_filter_warning, get_framerate_warning
 from lutris.util.jobs import AsyncCall
 from lutris.util.steam.compat_tools import get_compat_tools
 from lutris.util.steam.launch_settings import SteamConfigError, get_compat_tool
 
-SECTIONS = {
-    "proton": _("Proton"),
-    "dxvk": _("DXVK (Direct3D 8 to 11)"),
-    "vkd3d": _("VKD3D-Proton (Direct3D 12)"),
-    "nvapi": _("DXVK-NVAPI (DLSS and Reflex)"),
-    "wine": _("wined3d (when DXVK is off)"),
-    "nvidia": _("NVIDIA driver"),
-    "mesa": _("Mesa driver"),
-    "gamescope": _("Gamescope"),
-    "mangohud": _("MangoHud"),
-    "vulkan": _("Vulkan loader"),
-    "toolkit": _("SDL, Qt and GTK"),
-    "kwin": _("KWin: applies to the whole session, can't be set for a game"),
-    "xwayland": _("Xwayland: applies to the whole session, can't be set for a game"),
-}
-# Settings that must be on for a layer's flags to do anything
-CONDITIONS: dict[str, Callable[[str, LutrisConfig], bool]] = {
-    "gamescope": lambda _key, config: bool(config.system_config.get("gamescope")),
-    "mangohud": lambda _key, config: bool(config.system_config.get("mangohud")),
-    "dxvk": lambda _key, config: config.runner_slug == "steam" or bool(config.runner_config.get("dxvk")),
-}
 # Flags that a setting elsewhere in Lutris gets in the way of
 WARNINGS = {"gamescope:--filter": get_filter_warning, "gamescope:--framerate-limit": get_framerate_warning}
 NOT_SET = (_("Not set"), "")
-SWITCHES = {
-    "bool": [NOT_SET, (_("On"), "1"), (_("Off"), "0")],
-    "tristate": [NOT_SET, (_("Auto"), "Auto"), (_("On"), "True"), (_("Off"), "False")],
-}
+TRISTATE = [NOT_SET, (_("Auto"), "Auto"), (_("On"), "True"), (_("Off"), "False")]
+# What these select brings settings of its own
+COMPONENT_SWITCHES = ("PROTON_DXVK_", "PROTON_VKD3D_")
 
 
-def make_option(flag: Flag, profile: Profile, is_supported: bool) -> dict[str, Any]:
+def _is_visible(key: str, config: LutrisConfig) -> bool:
+    """Hide what does nothing with the current settings, unless it is set"""
+    flag = get_catalog()[key]
+    return not get_missing(flag, Situation(config)) or get_value(flag, config.system_config) is not None
+
+
+def _get_warning(key: str, config: LutrisConfig) -> str | None:
+    flag = get_catalog()[key]
+    missing = get_missing(flag, Situation(config))
+    if missing:
+        return _("This does nothing now. It needs %s.") % escape(missing, quote=False)
+    return WARNINGS[key](key, config) if key in WARNINGS else None
+
+
+def make_option(flag: Flag, profile: Profile, is_supported: bool, is_set: bool = False) -> dict[str, Any]:
     """Describe a flag the way the options of runners are described."""
-    help_text = escape(profile.get_help(flag), quote=False)
+    description = profile.get_help(flag)
+    details = [
+        "<b>%s</b>" % escape(PACKED[flag.target][0] + ": " + flag.name if flag.target in PACKED else flag.name),
+        escape(description, quote=False) or _("Its project doesn't describe it."),
+    ]
     if flag.layer not in ("proton", "nvidia", "mangohud", "toolkit", "vulkan"):
-        help_text = (help_text + "\n\n" if help_text else "") + _("<b>Versions</b>: ") + str(flag.span)
+        details.append(_("<b>Versions</b>: ") + str(flag.span))
+    group = get_group(flag, description)
     option: dict[str, Any] = {
         "option": flag.key,
-        "label": flag.name,
-        "section": SECTIONS[flag.layer] if is_supported else _("Set, but not used by this runner"),
+        "label": get_title(flag, description),
+        "section": IN_USE if is_set or not is_supported else group,
+        "group": group,
         "type": "string",
         "default": "",
-        "help": help_text,
-        "advanced": is_supported and not flag.basic,
+        "help": "\n\n".join(details),
+        "advanced": is_supported and not flag.basic and not is_set and group != UNDOCUMENTED,
     }
-    if flag.type == "info":
-        option["type"] = "label"
-    elif flag.type == "flag":
-        option.update(type="bool", default=False)
+    if get_switch_values(flag):
+        option.update(type="bool", default=flag.name in DEFAULT_ON)
     elif flag.choices:
         option.update(type="choice_with_entry", choices=[NOT_SET, *flag.choices])
-    elif flag.type in SWITCHES:
-        choices = SWITCHES[flag.type]
-        if flag.target == "dxvk" and flag.type == "bool":
-            choices = [NOT_SET, (_("On"), "True"), (_("Off"), "False")]
-        option.update(type="choice", choices=choices)
-    if is_supported and flag.layer in CONDITIONS:
-        option["condition"] = CONDITIONS[flag.layer]
-    if flag.key in WARNINGS:
-        option["warning"] = WARNINGS[flag.key]
-    if not is_supported:
+    elif flag.type == "tristate":
+        option.update(type="choice", choices=TRISTATE)
+    if is_supported:
+        option["visible"] = _is_visible
+        option["warning"] = _get_warning
+    else:
         option["warning"] = (
             _("Not found in the selected version. Use %s instead.") % flag.replaced_by
             if flag.replaced_by
@@ -86,16 +81,21 @@ def make_option(flag: Flag, profile: Profile, is_supported: bool) -> dict[str, A
     return option
 
 
-def get_flag_options(profile: Profile, system_config: dict[str, Any]) -> list[dict[str, Any]]:
-    """The options to show: what the profile supports, and before that, what is set in vain."""
-    catalog = get_catalog().values()
-    unused = [flag for flag in catalog if not profile.supports(flag) and get_value(flag, system_config) is not None]
-    supported = [flag for flag in catalog if profile.supports(flag)]
-    order = list(SECTIONS)
-    supported.sort(key=lambda flag: (order.index(flag.layer), not flag.basic, flag.name))
-    return [make_option(flag, profile, False) for flag in unused] + [
-        make_option(flag, profile, True) for flag in supported
-    ]
+def get_flag_options(profile: Profile, system_config: dict[str, Any], runner: str = "wine") -> list[dict[str, Any]]:
+    """The options to show: first what is set, and then what the profile supports, by purpose."""
+    options = []
+    for flag in get_catalog().values():
+        if flag.type == "info" or (flag.name in RUNNER_OPTIONS and runner != "steam"):
+            continue  # it applies to the whole session, or is in the Runner options
+        is_set = get_value(flag, system_config) is not None
+        is_supported = profile.supports(flag)
+        newer = next((other for other in get_catalog().values() if other.name == flag.replaced_by), None)
+        if newer and not is_set and profile.supports(newer):
+            continue  # the same thing under its old name
+        if is_supported or is_set:
+            options.append(make_option(flag, profile, is_supported, is_set))
+    options.sort(key=lambda option: (ORDER.index(option["section"]), option["advanced"], option["label"].casefold()))
+    return options
 
 
 class FlagsBox(ConfigBox):
@@ -115,8 +115,8 @@ class FlagsBox(ConfigBox):
         self._shown: tuple | None = None
         self.generate_top_info_box(
             _(
-                "The flags that the selected runner version understands. They are saved in 'Environment variables' "
-                "and gamescope's 'Custom Settings' in the System options."
+                "What the selected version supports and works with the current settings. Turning something on can "
+                "show more. Point at an option to see its variable and details; searching also finds advanced ones."
             )
         )
         self._permanent_children = self.get_children()
@@ -172,11 +172,14 @@ class FlagsBox(ConfigBox):
         if self._shown != self._get_state():
             self.generate_widgets()  # something changed in the meantime
             return
-        self.options = get_flag_options(profile, self.lutris_config.system_config)
+        self.options = get_flag_options(
+            profile, self.lutris_config.system_config, self.lutris_config.runner_slug or ""
+        )
         self.config = self._read_values(self.lutris_config.system_config)
         self.raw_config = self._read_values(self.lutris_config.raw_system_config)
         self._widget_generator = FlagWidgetGenerator(self)
         super().generate_widgets()
+        self._widget_generator.fold_section(UNDOCUMENTED)
 
     @staticmethod
     def _read_values(system_config: dict[str, Any]) -> dict[str, Any]:
@@ -184,8 +187,15 @@ class FlagsBox(ConfigBox):
         for key, flag in get_catalog().items():
             value = get_value(flag, system_config)
             if value is not None:
-                values[key] = True if flag.type == "flag" else value
+                values[key] = not is_off(value) if get_switch_values(flag) else value
         return values
+
+    @ConfigBox.filter.setter  # type:ignore[attr-defined]
+    def filter(self, value: str) -> None:
+        ConfigBox.filter.fset(self, value)  # type:ignore[attr-defined]
+        if self._widget_generator and self._widget_generator.expander:
+            # Unfold it for a search, or what was found would stay out of sight
+            self._widget_generator.expander.set_expanded(bool(value))
 
     def update_widgets(self) -> None:
         if self._shown and self._shown != self._get_state():
@@ -197,9 +207,17 @@ class FlagsBox(ConfigBox):
         """Save a value in the setting it belongs to; an empty one removes it."""
         config = self.lutris_config
         flag = get_catalog()[key]
-        text = "1" if value is True else str(value) if value else None
+        switch = get_switch_values(flag)
+        text = str(value) if value else None
+        if switch and value is not None:
+            # 'Off' is the same as not set, and safer, as some programs only look whether a variable exists
+            text = switch[0] if value else switch[1] if flag.name in DEFAULT_ON else None
         set_value(flag, config.system_config, config.raw_system_config, text)
         config.update_cascaded_config()
+        if switch and value is False and flag.type != "flag" and text is None:
+            if not is_off(get_value(flag, config.system_config) or ""):  # it is on for the whole runner or system
+                set_value(flag, config.system_config, config.raw_system_config, switch[1])
+                config.update_cascaded_config()
         self.config.clear()
         self.config.update(self._read_values(config.system_config))
         self.raw_config.clear()
@@ -207,9 +225,32 @@ class FlagsBox(ConfigBox):
         self._shown = self._get_state()
         if self.on_setting_changed:
             self.on_setting_changed("gamescope_flags" if flag.target == "gamescope" else "env")
+        if flag.name.startswith(COMPONENT_SWITCHES):
+            GLib.idle_add(self.generate_widgets)
+
+    def filter_widget(self, option_container: Gtk.Widget) -> bool:
+        """Search the group and the variable's name too, and in advanced flags"""
+        option = option_container.lutris_option  # type:ignore[attr-defined]
+        if not self._filter_text:
+            return super().filter_widget(option_container)
+        text = " ".join((option["label"], option["group"], option["option"], option["help"])).casefold()
+        return all(word in text for word in self._filter_text.split())
 
 
 class FlagWidgetGenerator(ConfigWidgetGenerator):
+    expander: Gtk.Expander | None = None
+
+    def fold_section(self, section: str) -> None:
+        """Put the content of a section in an expander, closed at first"""
+        for frame in self.section_frames:
+            if frame.section == section:
+                self.expander = Gtk.Expander(label=section, visible=True, margin=6)
+                frame.set_label(None)
+                frame.remove(frame.vbox)
+                self.expander.add(frame.vbox)
+                frame.add(self.expander)
+                self.expander.set_expanded(bool(self.parent.filter))
+
     def build_option_widget(self, option: dict[str, Any], widget: Gtk.Widget | None, **kwargs: Any) -> Any:
         """Break long names between lines without a hyphen, which would look like part of the name."""
         super().build_option_widget(option, widget, **kwargs)
@@ -218,6 +259,8 @@ class FlagWidgetGenerator(ConfigWidgetGenerator):
         for child in self.wrapper.get_children():
             if isinstance(child, Gtk.Label):
                 child.set_attributes(attributes)
+                child.set_size_request(320, -1)
+                child.set_max_width_chars(36)
         return widget
 
     def on_changed(self, option_key: str, new_value: Any) -> None:

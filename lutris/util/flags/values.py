@@ -104,6 +104,23 @@ def set_value(flag: Flag, system_config: dict[str, Any], raw_system_config: dict
     _set_or_remove(raw_system_config, "env", env)
 
 
+OFF_VALUES = {"", "0", "false", "off", "no"}
+
+
+def is_off(value: str) -> bool:
+    return value.strip().lower() in OFF_VALUES
+
+
+def get_switch_values(flag: Flag) -> tuple[str, str] | None:
+    """What a flag that is either on or off is set to for that, or None if it takes other values"""
+    names = {value for _label, value in flag.choices}
+    if {"ON", "OFF"} <= names <= {"ON", "OFF", "DEFAULT"}:
+        return "ON", "OFF"
+    if flag.type == "bool" and not flag.choices:
+        return ("True", "False") if flag.target == "dxvk" else ("1", "0")
+    return ("1", "0") if flag.type == "flag" else None
+
+
 def _set_or_remove(config: dict[str, Any], key: str, value: Any) -> None:
     if value:
         config[key] = value

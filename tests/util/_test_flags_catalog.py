@@ -1,6 +1,7 @@
 from unittest import TestCase
 
 from lutris.util.flags.catalog import Span, get_catalog, parse_version
+from lutris.util.flags.presentation import ORDER, TITLES, get_group, get_title, humanize
 
 
 class TestVersions(TestCase):
@@ -39,5 +40,14 @@ class TestCatalog(TestCase):
         self.assertTrue(flag.help)
 
     def test_what_lutris_already_has_an_option_for_is_left_out(self):
-        for key in ("gamescope:--hdr-enabled", "env:PROTON_ENABLE_WAYLAND", "env:PROTON_NO_ESYNC"):
+        for key in ("gamescope:--hdr-enabled", "gamescope:--fullscreen", "env:DXVK_CONFIG"):
             self.assertNotIn(key, get_catalog())
+
+    def test_titles_and_groups(self):
+        for flag in get_catalog().values():
+            if flag.type != "info":
+                self.assertTrue(get_title(flag, flag.help))
+                self.assertIn(get_group(flag, flag.help), ORDER)
+        self.assertEqual(humanize("d3d11.maxTessFactor"), "Max tess factor")
+        unknown = set(TITLES) - {flag.name for flag in get_catalog().values()}
+        self.assertEqual(unknown, set())
