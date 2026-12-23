@@ -27,7 +27,10 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      # An init process that reaps finished processes, which the tests check for
+      options: --init
     steps:
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git pacman-contrib github-cli
