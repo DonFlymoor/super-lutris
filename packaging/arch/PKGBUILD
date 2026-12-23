@@ -1,0 +1,127 @@
+# super-lutris: Lutris 0.5.23 with the Flags, Game Tools, Launch arguments and ReShade tabs
+# https://github.com/DonFlymoor/super-lutris
+# Based on Arch's lutris 0.5.23-2 PKGBUILD by Filipe Laíns, Maxime Gauduin and Robin Candau.
+# It replaces the lutris package: both can't be installed at once.
+#
+# _ref is what gets built from GitHub: a release tag or a commit. The workflow in
+# .github/workflows/arch-package.yml sets _ref, pkgver and the checksum for each release.
+
+pkgname=super-lutris
+_ref=a8a74a810e8486562404f7ec70b3d41d1fde8f8a
+pkgver=0.5.23.r20.ga8a74a8
+pkgrel=1
+pkgdesc='Open Gaming Platform, with tabs for launch flags, game tools, launch arguments and ReShade (unofficial fork)'
+arch=(any)
+url=https://github.com/DonFlymoor/super-lutris
+license=(GPL-3.0-or-later)
+depends=(
+  cabextract
+  curl
+  gdk-pixbuf2
+  glib2
+  gobject-introspection-runtime
+  gtk3
+  hicolor-icon-theme
+  mesa-utils
+  p7zip
+  pango
+  psmisc
+  python
+  python-cairo
+  python-certifi
+  python-dbus
+  python-distro
+  python-evdev
+  python-gobject
+  python-lxml
+  python-moddb
+  python-pillow
+  python-requests
+  python-urllib3
+  python-yaml
+  unzip
+  webkit2gtk-4.1
+  xdg-desktop-portal-impl
+  xorg-xrandr
+)
+makedepends=(
+  git
+  meson
+  ninja
+  protobuf
+)
+checkdepends=(
+  xorg-server-xvfb
+  fluidsynth
+  vulkan-tools
+  pciutils
+  procps-ng
+  wine
+)
+optdepends=(
+  'fluidsynth: For games that have MIDI music'
+  'gamemode: Allows games to request a temporary set of optimisations'
+  'gamescope: The gamescope options in the Flags tab'
+  'gvfs: GVFS backend'
+  'innoextract: Extract Inno Setup installers'
+  'libappindicator: tray icon support'
+  'lib32-gamemode: Allows games to request a temporary set of optimisations'
+  'lib32-gnutls: Required to login to some game platforms (e.g. Ubisoft Connect, EA Origin and GOG)'
+  'lib32-mesa-libgl: OpenGL support'
+  'lib32-vkd3d: DirectX 12 support'
+  'lib32-vulkan-icd-loader: Vulkan support'
+  'python-pefile: Display icons of Microsoft executable files'
+  'python-protobuf: Battle.net support'
+  'vkd3d: DirectX 12 support'
+  'vulkan-icd-loader: Vulkan support'
+  'vulkan-tools: Vulkan support'
+  'wine: Windows support'
+  'winetricks: Use system winetricks'
+  'xorg-xgamma: Restore gamma on game exit'
+  'umu-launcher: For running games through Proton'
+)
+provides=("lutris=${pkgver}")
+conflicts=(lutris)
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/DonFlymoor/super-lutris/archive/${_ref}.tar.gz"
+        "git+https://github.com/bartok765/galaxy_blizzard_plugin.git"
+        # Fix startup crash, as in Arch's lutris package: https://github.com/lutris/lutris/issues/7029
+        "lutris-7031-startup-crash.diff::https://github.com/lutris/lutris/commit/ba28f51c1381f107a60a2275bc49dab7adad0c4d.diff")
+sha256sums=('fed7a428e6d9bccda370edc8ecfd2169d9990cae6fa11a368037c94e1e51ad3d'
+            'SKIP'
+            'f9111b57fa5ccd9b8c9398d57c9fd1ebd967036b341edde3795ebd1f20de451e')
+
+# GitHub names the archive's folder after the tag or commit: unpack it as ${pkgname}
+noextract=("${pkgname}-${pkgver}.tar.gz")
+
+prepare() {
+  mkdir -p "${pkgname}"
+  bsdtar -xf "${pkgname}-${pkgver}.tar.gz" --strip-components 1 -C "${pkgname}"
+  cd "${pkgname}"
+  patch -Np1 -i "${srcdir}/lutris-7031-startup-crash.diff"
+
+  # Regenerate protos to fix the Battle.net plugin, as in Arch's lutris package
+  # https://gitlab.archlinux.org/archlinux/packaging/packages/lutris/-/issues/4
+  protoc --proto_path="${srcdir}/galaxy_blizzard_plugin/src" --python_out="${srcdir}" product_db.proto
+  cp -vf "${srcdir}/product_db_pb2.py" lutris/util/battlenet/product_db_pb2.py
+}
+
+build() {
+  arch-meson "${pkgname}" build
+  meson compile -C build
+}
+
+check() {
+  cd "${pkgname}"
+  # Away from the real Lutris profile and screen
+  local home="${srcdir}/test-home"
+  mkdir -p "${home}"
+  HOME="${home}" XDG_CONFIG_HOME="${home}/config" XDG_DATA_HOME="${home}/data" XDG_CACHE_HOME="${home}/cache" \
+    WAYLAND_DISPLAY= GDK_BACKEND=x11 \
+    xvfb-run -a python -W ignore -m unittest discover -s tests -t . -p '_test_*.py'
+}
+
+package() {
+  DESTDIR="${pkgdir}" meson install -C build
+}
+
+# vim: ts=2 sw=2 et:

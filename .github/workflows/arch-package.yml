@@ -1,0 +1,79 @@
+name: Arch package
+
+# Builds packaging/arch/PKGBUILD in an Arch Linux container.
+# - A full release (not a draft or pre-release) builds its tag and attaches the
+#   package to the release. Create releases from the arch-package branch, so the
+#   tagged commit has this workflow and the PKGBUILD.
+# - A push that changes the packaging, or a manual run, builds the pushed commit
+#   and keeps the package as a workflow artifact only.
+
+on:
+  release:
+    types: [released]
+  push:
+    branches: [arch-package]
+    paths:
+      - packaging/arch/**
+      - .github/workflows/arch-package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install the tools
+        run: pacman -Syu --noconfirm --needed git pacman-contrib github-cli
+
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Point the PKGBUILD at this release or commit
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ]; then
+            ref="$TAG"
+            version="${TAG#v}"
+            version="${version//-/.}"  # pkgver can't have a hyphen
+          else
+            ref="$GITHUB_SHA"
+            base="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+            version="${base}.r${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
+          fi
+          sed -i -e "s/^_ref=.*/_ref=${ref}/" -e "s/^pkgver=.*/pkgver=${version}/" -e "s/^pkgrel=.*/pkgrel=1/" \
+            packaging/arch/PKGBUILD
+          grep -E '^(_ref|pkgver|pkgrel)=' packaging/arch/PKGBUILD
+
+      - name: Build the package
+        run: |
+          # makepkg refuses to run as root
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
+          chown -R builder packaging/arch
+          cd packaging/arch
+          sudo -u builder updpkgsums
+          sudo -u builder makepkg --syncdeps --noconfirm
+
+      - name: Keep the package as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-lutris-arch-package
+          path: packaging/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
+      - name: Attach the package to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gh release upload "$TAG" packaging/arch/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" --clobber

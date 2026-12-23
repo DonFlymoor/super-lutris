@@ -8,8 +8,9 @@ name: Publish Lutris PPA
 on:
   # See below for details about the 'release' event.
   # https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#release
-  release:
-    types: [released,prereleased]
+  # Not on releases in super-lutris: it needs the Lutris team's PPA signing keys.
+  # release:
+  #   types: [released,prereleased]
   # Allow manual triggering from Actions tab or CLI
   workflow_dispatch:
 
