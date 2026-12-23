@@ -12,6 +12,7 @@ from lutris.config import LutrisConfig, find_option, make_game_config_id, rename
 from lutris.game import Game
 from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import GameBox, RunnerBox, SystemConfigBox
+from lutris.gui.config.flags_box import FlagsBox
 from lutris.gui.config.game_info_box import GameInfoBox
 from lutris.gui.config.widget_generator import WidgetWarningMessageBox
 from lutris.gui.dialogs import DirectoryDialog, ErrorDialog, QuestionDialog, SavableModelessDialog, display_error
@@ -54,6 +55,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.header_bar_widgets = []
         self.game_box = None
         self.system_box: SystemConfigBox = None
+        self.flags_box: FlagsBox = None
         self.runner_name = None
         self.lutris_config: LutrisConfig = None
         self.notebook_page_generators = {}
@@ -96,6 +98,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_flags_tab()
 
         current_page_index = self.notebook.get_current_page()
         self.update_advanced_switch_visibility(current_page_index)
@@ -208,6 +211,15 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             _("System options"), lambda: SystemConfigBox(self.config_level, self.lutris_config)
         )
 
+    def _build_flags_tab(self) -> None:
+        if self.config_level == "game" and self.runner_name:
+            self.flags_box = self._build_options_tab(
+                _("Flags"),
+                lambda: FlagsBox(self.config_level, self.lutris_config, self.system_box.reload_option),
+            )
+        else:
+            self.flags_box = None
+
     def _build_options_tab(
         self,
         notebook_label: str,
@@ -289,6 +301,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self.runner_box.advanced_visibility = value
         if self.game_box:
             self.game_box.advanced_visibility = value
+        if self.flags_box:
+            self.flags_box.advanced_visibility = value
 
     def _set_filter(self, value: str) -> None:
         if self.system_box:
@@ -297,6 +311,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self.runner_box.filter = value
         if self.game_box:
             self.game_box.filter = value
+        if self.flags_box:
+            self.flags_box.filter = value
 
     def on_runner_changed(self, widget: Gtk.ComboBox) -> None:
         """Action called when runner drop down is changed."""
@@ -352,6 +368,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
+        self._build_flags_tab()
         self.show_all()
 
     def on_response(self, _widget: Gtk.Dialog, response: Gtk.ResponseType) -> None:
