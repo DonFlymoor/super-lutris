@@ -68,6 +68,7 @@ packages = [
     "lutris.util.discord",
     "lutris.util.dolphin",
     "lutris.util.egs",
+    "lutris.util.flags",
     "lutris.util.graphics",
     "lutris.util.mame",
     "lutris.util.retroarch",
@@ -76,6 +77,9 @@ packages = [
     "lutris.util.ubisoft",
     "lutris.util.wine",
 ]
+
+[tool.setuptools.package-data]
+"lutris.util.flags" = ["data.json"]
 
 [dependency-groups]
 dev = [
