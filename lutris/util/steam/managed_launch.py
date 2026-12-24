@@ -1,5 +1,8 @@
 """Hands the options a game has in Lutris to Steam, for games that Steam starts itself.
 
+Steam starts the game through Lutris' launcher (see launch_wrapper), which reads the options when the game
+starts. Only putting the launcher into Steam's launch options, or taking it out, needs Steam to be closed.
+
 What the user typed in Steam is kept. To be able to take back what Lutris added, that is remembered in
 the game's extended configuration, under 'steam':
     manage: whether Lutris sets the launch options
@@ -20,7 +23,7 @@ from lutris.util.launch_args import quote_env
 from lutris.util.launch_string import DLL_OVERRIDES, LaunchString
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.reshade import get_dll_overrides
-from lutris.util.steam import launch_settings
+from lutris.util.steam import launch_settings, launch_wrapper
 
 
 def is_managed(extended: dict[str, Any]) -> bool:
@@ -66,15 +69,54 @@ def get_own_options(config: LutrisConfig, current: str) -> LaunchString:
     return launch_string.without(launch_string.parse(current), launch_string.parse(applied))
 
 
-def get_wanted_options(config: LutrisConfig, current: str) -> str:
+def get_appid(config: LutrisConfig, appid: str | None = None) -> str:
+    return str(appid or config.game_config.get("appid") or "")
+
+
+def uses_launcher(config: LutrisConfig, appid: str | None = None) -> bool:
+    """Whether Steam starts the game through Lutris' launcher, which reads the options when the game starts"""
+    return get_appid(config, appid).isdigit() and launch_wrapper.is_supported()
+
+
+def is_launcher(options: LaunchString) -> bool:
+    return launch_string.find_sequence(options.wrapper, [shlex.quote(launch_wrapper.get_wrapper_path())]) >= 0
+
+
+def carries_args(config: LutrisConfig) -> bool:
+    """Whether what Lutris last put into Steam passes the game's arguments, so Lutris mustn't pass them too"""
+    applied = launch_string.parse((config.extended.get("steam") or {}).get("applied") or "")
+    return bool(applied.args) or is_launcher(applied)
+
+
+def get_wanted_options(config: LutrisConfig, current: str, appid: str | None = None) -> str:
     own = get_own_options(config, current)
     if not adds_options(config):
         return str(own)
-    return str(launch_string.merge(own, get_additions(config, current)))
+    return str(launch_string.merge(own, get_additions(config, current, appid)))
 
 
-def get_additions(config: LutrisConfig, current: str) -> LaunchString:
+def get_lutris_additions(config: LutrisConfig, current: str) -> LaunchString:
+    """All of the game's options that aren't in Steam's launch options already"""
     return launch_string.get_additions(get_own_options(config, current), get_lutris_options(config))
+
+
+def get_additions(config: LutrisConfig, current: str, appid: str | None = None) -> LaunchString:
+    """What Lutris puts into Steam's launch options: the launcher, or the options themselves where Steam
+    can't use it"""
+    if uses_launcher(config, appid):
+        return launch_wrapper.get_token(get_appid(config, appid))
+    return get_lutris_additions(config, current)
+
+
+def update_launcher(appid: str, config: LutrisConfig, current: str) -> None:
+    """Write what the launcher adds when the game starts. This works while Steam is running."""
+    try:
+        if adds_options(config):
+            launch_wrapper.write_options(appid, get_lutris_additions(config, current))
+        else:
+            launch_wrapper.remove_options(appid)
+    except OSError as ex:
+        raise launch_settings.SteamConfigError("Can't write the options for Steam: %s" % ex) from ex
 
 
 def apply(appid: str, config: LutrisConfig, steam_is_running: bool) -> None:
@@ -84,9 +126,11 @@ def apply(appid: str, config: LutrisConfig, steam_is_running: bool) -> None:
     if not steam and not adds_options(config):
         return  # never touched
     current = launch_settings.get_launch_options(appid)
+    if uses_launcher(config, appid):
+        update_launcher(appid, config, current)
     touches_options = adds_options(config) or steam.get("applied")
-    wanted = get_wanted_options(config, current) if touches_options else None
-    applied = str(get_additions(config, current)) if adds_options(config) else ""
+    wanted = get_wanted_options(config, current, appid) if touches_options else None
+    applied = str(get_additions(config, current, appid)) if adds_options(config) else ""
     try:
         launch_settings.save(appid, wanted, steam.get("compat_tool"), steam_is_running)
     except launch_settings.SteamRunningError:

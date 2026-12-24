@@ -82,9 +82,11 @@ class SteamBox(VBox):
         else:
             self.note_label.set_text(
                 _(
-                    "Lutris adds the environment variables, arguments, gamescope, GameMode and MangoHud. What you "
-                    "typed in Steam stays, except for variables that Lutris sets too. Steam only takes this over "
-                    "while it is closed."
+                    "Lutris adds the environment variables, arguments, gamescope, GameMode and MangoHud, also when "
+                    "you start the game in Steam. What you typed in Steam stays, but variables that Lutris sets "
+                    "too get Lutris' value. Lutris puts a small launcher into Steam's launch options for this, "
+                    "which Steam only takes over while it is closed; later changes apply at the next start, even "
+                    "while Steam is running."
                 )
             )
         self.update_widgets()
@@ -105,8 +107,12 @@ class SteamBox(VBox):
             self.on_tool_changed()
 
     def update_widgets(self) -> None:
-        text = managed_launch.get_wanted_options(self.lutris_config, self.current_options)
+        config, current = self.lutris_config, self.current_options
+        text = managed_launch.get_wanted_options(config, current, self.appid)
         text = _("Launch options in Steam: %s") % (text or _("none"))
+        if managed_launch.adds_options(config) and managed_launch.uses_launcher(config, self.appid):
+            added = managed_launch.get_lutris_additions(config, current)
+            text += "\n" + _("Added by the launcher when the game starts: %s") % (str(added) or _("nothing"))
         own = managed_launch.get_own_options(self.lutris_config, self.current_options)
         has_two = "gamescope" in own.wrapper and self.lutris_config.system_config.get("gamescope")
         if self.manage_check.get_active() and has_two:

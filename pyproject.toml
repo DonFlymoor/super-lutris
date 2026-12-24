@@ -83,6 +83,7 @@ packages = [
 [tool.setuptools.package-data]
 "lutris.util.flags" = ["data.json"]
 "lutris.util.shaderdeck.resources" = ["*.json"]
+"lutris.util.steam" = ["launch_wrapper.sh"]
 
 [dependency-groups]
 dev = [
