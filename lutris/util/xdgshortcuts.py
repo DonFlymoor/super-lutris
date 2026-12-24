@@ -9,7 +9,7 @@ from textwrap import dedent
 from gi.repository import GLib
 
 from lutris.api import format_installer_url
-from lutris.settings import CACHE_DIR
+from lutris.settings import CACHE_DIR, EXECUTABLE
 from lutris.util import system
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
@@ -18,7 +18,12 @@ from lutris.util.log import logger
 def get_lutris_executable() -> str:
     if LINUX_SYSTEM.is_flatpak():
         return "flatpak run net.lutris.Lutris"
-    return "lutris"
+    return get_native_executable()
+
+
+def get_native_executable() -> str:
+    """This fork's command if it is installed, which the shortcuts it makes should start, or Lutris'"""
+    return EXECUTABLE if shutil.which(EXECUTABLE) else "lutris"
 
 
 def get_xdg_entry(directory: str) -> str | None:

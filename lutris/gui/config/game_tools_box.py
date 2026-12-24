@@ -6,7 +6,7 @@ from typing import Any
 from lutris import sysoptions
 from lutris.config import LutrisConfig
 from lutris.gui.config.flags_box import MappedConfigBox, make_option
-from lutris.util import launch_string
+from lutris.util import launch_string, super_config
 from lutris.util.flags.catalog import get_catalog
 from lutris.util.flags.probe import Profile
 from lutris.util.flags.requirements import Situation, get_missing
@@ -112,6 +112,7 @@ class GameToolsBox(MappedConfigBox):
         if self.lutris_config.system_config.get("gamescope_fsr_sharpness"):
             found.pop("gamescope_fsr_sharpness", None)  # except for this, which comes after it
         raw.update(found)
+        self.lutris_config.mark_from_stock(found, super_config.GAMESCOPE_FLAGS)
         self._set_or_inherit(CUSTOM, " ".join(rest))
 
     def _set_or_inherit(self, key: str, text: str) -> None:

@@ -13,6 +13,7 @@ from lutris.util import resources, system
 from lutris.util.log import logger
 from lutris.util.steam import vdf
 from lutris.util.steam.config import convert_steamid64_to_steamid32, get_active_steamid64, get_user_data_dirs
+from lutris.util.xdgshortcuts import get_native_executable
 
 if TYPE_CHECKING:
     from lutris.game import Game
@@ -145,7 +146,7 @@ def generate_shortcut_id(game: "Game") -> int:
 
 
 def generate_shortcut(game: "Game", launch_config_name: str | None) -> SteamShortcut:
-    lutris_binary = "lutris"
+    lutris_binary = get_native_executable()
 
     launch_options = format_installer_url(
         {"action": "rungameid", "game_slug": game.id, "launch_config_name": launch_config_name}

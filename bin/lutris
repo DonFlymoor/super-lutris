@@ -37,7 +37,8 @@ if os.path.isdir(os.path.join(LAUNCH_PATH, "../lutris")):
     sys.path.insert(0, SOURCE_PATH)
 else:
     SOURCE_PATH = None
-    sys.path.insert(0, os.path.normpath(os.path.join(LAUNCH_PATH, "../lib/lutris")))
+    # Installed as super-lutris, the modules are in /usr/lib/super-lutris, ahead of any installed Lutris
+    sys.path.insert(0, os.path.normpath(os.path.join(LAUNCH_PATH, "../lib", os.path.basename(realpath(__file__)))))
 
 try:
     locale.setlocale(locale.LC_ALL, "")

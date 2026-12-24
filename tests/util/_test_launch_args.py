@@ -8,11 +8,12 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from lutris import settings
-from lutris.config import LutrisConfig, rename_config
-from lutris.util import extended_config, launch_string
+from lutris.config import LutrisConfig, duplicate_game_config, rename_config
+from lutris.util import extended_config, gamescope_options, launch_string, super_config
 from lutris.util.flags.values import get_environment
 from lutris.util.launch_args import find_steam_game, is_enabled, parse_suggestions, set_enabled
 from lutris.util.steam import launch_settings, launch_wrapper, managed_launch
+from lutris.util.yaml import read_yaml_from_file
 from tests.util._test_steam_launch_settings import CONFIG, LOCAL
 
 PAGE = """Hogwarts Legacy
@@ -147,13 +148,114 @@ class TestOwnOptions(ConfigCase):
         self.write("system.yml", {"env": {"DXVK_HDR": "1", "ENABLE_VKBASALT": "1"}})
         self.assertEqual(LutrisConfig().raw_system_config, {"env": {"DXVK_HDR": "1"}, "env:ENABLE_VKBASALT": "1"})
 
-    def test_saving_moves_what_was_typed(self):
+    def test_what_was_typed_stays_in_lutris_file(self):
         config = self.make_config("wine")
         config.raw_system_config["env"] = {"A": "1", "DXVK_HDR": "1"}
         config.save()
-        with open(config.game_config_path, encoding="utf-8") as game_file:
-            self.assertIn("env:DXVK_HDR", game_file.read())
+        self.assertEqual(read_yaml_from_file(config.game_config_path)["system"], {"env": {"A": "1", "DXVK_HDR": "1"}})
+        self.assertFalse(os.path.exists(super_config.get_path(config.game_config_path)))
         self.assertEqual(config.raw_system_config, {"env": {"A": "1"}, "env:DXVK_HDR": "1"})
+
+
+class TestSuperConfig(ConfigCase):
+    def write(self, name, content):
+        with open(os.path.join(self.folder.name, name), "w", encoding="utf-8") as config_file:
+            json.dump(content, config_file)
+
+    def read(self, name):
+        return read_yaml_from_file(os.path.join(self.folder.name, name))
+
+    def test_own_settings_go_to_the_sidecar(self):
+        config = self.make_config("wine")
+        config.raw_system_config.update({"mangohud:preset": "4", "gamescope_rt": True, "gamescope_hdr": True})
+        config.raw_runner_config.update({"UseEGL": False, "Graphics": "x11"})
+        config.save()
+        self.assertEqual(
+            self.read("games/test-1.yml"), {"system": {"gamescope_hdr": True}, "wine": {"Graphics": "x11"}}
+        )
+        self.assertEqual(
+            self.read("games/test-1.super.yml"),
+            {"system": {"mangohud:preset": "4", "gamescope_rt": True}, "wine": {"UseEGL": False}},
+        )
+        config = self.make_config("wine")
+        self.assertEqual(config.raw_system_config["mangohud:preset"], "4")
+        self.assertIs(config.raw_runner_config["UseEGL"], False)
+
+    def test_settings_left_by_earlier_versions_move_to_the_sidecar(self):
+        self.write("games/test-1.yml", {"system": {"gamescope_rt": True, "env": {"A": "1"}}})
+        self.make_config("wine").save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"env": {"A": "1"}}})
+        self.assertEqual(self.read("games/test-1.super.yml"), {"system": {"gamescope_rt": True}})
+
+    def test_changes_to_typed_settings_go_back_into_their_field(self):
+        self.write("games/test-1.yml", {"system": {"env": {"DXVK_HDR": "1", "PROTON_LOG": "1"}}})
+        config = self.make_config("wine")
+        del config.raw_system_config["env:DXVK_HDR"]  # turned off on the Flags page
+        config.raw_system_config["env:PROTON_LOG"] = "0"
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"env": {"PROTON_LOG": "0"}}})
+
+    def test_tools_go_back_into_the_command_prefix(self):
+        self.write("games/test-1.yml", {"system": {"prefix_command": "game-performance strace"}})
+        config = self.make_config("wine")
+        self.assertTrue(config.raw_system_config["tool:game-performance"])
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml")["system"]["prefix_command"], "game-performance strace")
+        config = self.make_config("wine")
+        del config.raw_system_config["tool:game-performance"]
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml")["system"]["prefix_command"], "strace")
+
+    def test_gamemode_in_the_prefix_stays_there(self):
+        self.write("games/test-1.yml", {"system": {"gamemode": True, "prefix_command": "gamemoderun"}})
+        config = self.make_config("wine")
+        self.assertEqual(config.raw_system_config, {"gamemode": True, "prefix_command": ""})
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"gamemode": True, "prefix_command": "gamemoderun"}})
+        self.write("games/test-1.yml", {"system": {"prefix_command": "mangohud"}})
+        config = self.make_config("wine")
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"prefix_command": "mangohud"}})
+        config = self.make_config("wine")
+        config.raw_system_config["mangohud"] = False  # turned off on the Game Tools page
+        config.save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"mangohud": False, "prefix_command": ""}})
+
+    def test_gamescope_options_go_back_into_custom_settings(self):
+        config = self.make_config("wine")
+        config.raw_system_config.update({"gamescope_rt": True, "gamescope_flags": "--other"})
+        config.mark_from_stock(["gamescope_rt"], super_config.GAMESCOPE_FLAGS)
+        with patch.object(gamescope_options, "get_gamescope_names", return_value={"--rt"}):
+            config.save()
+        self.assertEqual(self.read("games/test-1.yml"), {"system": {"gamescope_flags": "--rt --other"}})
+        self.assertFalse(os.path.exists(os.path.join(self.folder.name, "games/test-1.super.yml")))
+
+    def test_global_and_runner_levels_have_sidecars(self):
+        runner = LutrisConfig(runner_slug="wine", level="runner")
+        runner.raw_runner_config["UseXRandR"] = True
+        runner.save()
+        self.assertEqual(self.read("wine.super.yml"), {"wine": {"UseXRandR": True}})
+        system = LutrisConfig()
+        system.raw_system_config["tool:zink-run"] = True
+        system.save()
+        self.assertEqual(self.read("system.super.yml"), {"system": {"tool:zink-run": True}})
+        self.assertNotIn("tool:zink-run", json.dumps(self.read("system.yml")))
+
+    def test_sidecar_follows_the_game(self):
+        config = self.make_config("wine")
+        config.raw_system_config["mangohud:preset"] = "4"
+        config.save()
+        new_id = rename_config("test-1", "other")
+        self.assertTrue(os.path.exists(os.path.join(self.folder.name, "games/%s.super.yml" % new_id)))
+        copy_id = duplicate_game_config("copy", new_id)
+        self.assertTrue(os.path.exists(os.path.join(self.folder.name, "games/%s.super.yml" % copy_id)))
+        LutrisConfig(runner_slug="wine", game_config_id=copy_id).remove()
+        self.assertFalse(os.path.exists(os.path.join(self.folder.name, "games/%s.super.yml" % copy_id)))
+
+    def test_x11_options_match_the_wine_runner(self):
+        from lutris.runners.wine import X11_DRIVER_OPTIONS
+
+        self.assertEqual(super_config.X11_DRIVER_KEYS, set(X11_DRIVER_OPTIONS))
 
 
 class TestExtendedConfig(ConfigCase):

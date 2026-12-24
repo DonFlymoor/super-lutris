@@ -62,7 +62,7 @@ from lutris.gui.widgets.gi_composites import GtkTemplate
 from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
 from lutris.gui.widgets.stock_icon_image import StockIconImage
-from lutris.gui.widgets.utils import load_icon_theme, open_uri, set_cursor_by_name
+from lutris.gui.widgets.utils import get_app_icon_name, load_icon_theme, open_uri, set_cursor_by_name
 from lutris.runtime import ComponentUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
@@ -116,13 +116,13 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             default_height=height,
             window_position=Gtk.WindowPosition.NONE,
             name="lutris",
-            icon_name="net.lutris.Lutris",
+            icon_name=get_app_icon_name(),
             application=application,
             **kwargs,
         )
         update_desktop_icons()
         load_icon_theme()
-        self.set_wmclass("net.lutris.Lutris", "net.lutris.Lutris")
+        self.set_wmclass(settings.APP_ID, settings.APP_ID)
         self.application = application
         self.window_x, self.window_y = self.get_position()
         self.restore_window_position()
@@ -185,7 +185,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
         self.set_viewtype_icon(self.current_view_type)
 
-        lutris_icon = Gtk.Image.new_from_icon_name("net.lutris.Lutris", Gtk.IconSize.MENU)
+        lutris_icon = Gtk.Image.new_from_icon_name(get_app_icon_name(), Gtk.IconSize.MENU)
         lutris_icon.set_margin_right(3)
 
         self.sidebar = LutrisSidebar(self.application)

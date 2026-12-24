@@ -5,9 +5,11 @@ from gettext import gettext as _
 import gi
 from gi.repository import Gtk
 
+from lutris import settings
 from lutris.database import categories
 from lutris.database.games import get_games
 from lutris.game import Game
+from lutris.gui.widgets.utils import get_app_icon_name
 from lutris.util.display import is_display_x11
 
 try:
@@ -44,7 +46,7 @@ class LutrisStatusIcon:
             self.menu = self._get_menu()
             if APP_INDICATOR_SUPPORTED:
                 self.indicator = AppIndicator.Indicator.new(
-                    "net.lutris.Lutris", "net.lutris.Lutris", AppIndicator.IndicatorCategory.APPLICATION_STATUS
+                    settings.APP_ID, get_app_icon_name(), AppIndicator.IndicatorCategory.APPLICATION_STATUS
                 )
                 self.indicator.set_menu(self.menu)
             else:
@@ -85,7 +87,7 @@ class LutrisStatusIcon:
         menu.append(Gtk.SeparatorMenuItem())
 
         self.present_menu = Gtk.ImageMenuItem()
-        self.present_menu.set_image(Gtk.Image.new_from_icon_name("net.lutris.Lutris", Gtk.IconSize.MENU))
+        self.present_menu.set_image(Gtk.Image.new_from_icon_name(get_app_icon_name(), Gtk.IconSize.MENU))
         self.present_menu.set_label(_("Show Lutris"))
         self.present_menu.connect("activate", self.on_activate)
         menu.append(self.present_menu)
@@ -101,7 +103,7 @@ class LutrisStatusIcon:
         tray_icon = Gtk.StatusIcon()
         tray_icon.set_tooltip_text(_("Lutris"))
         tray_icon.set_visible(True)
-        tray_icon.set_from_icon_name("net.lutris.Lutris")
+        tray_icon.set_from_icon_name(get_app_icon_name())
         return tray_icon
 
     def update_present_menu(self):

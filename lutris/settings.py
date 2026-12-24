@@ -14,6 +14,11 @@ from lutris.util.log import logger
 from lutris.util.settings import SettingsIO
 
 PROJECT = "Lutris"
+# This fork installs next to Lutris, so it has its own application ID, command and icon name. It shares
+# Lutris' configuration and data folders: see util/super_config.py for how both can use them.
+APP_ID = "io.github.DonFlymoor.SuperLutris"
+LUTRIS_APP_ID = "net.lutris.Lutris"
+EXECUTABLE = "super-lutris"
 VERSION = __version__
 COPYRIGHT = _("(c) 2009 Lutris Team")
 AUTHORS = [_("The Lutris team")]

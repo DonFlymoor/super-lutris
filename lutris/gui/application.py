@@ -75,7 +75,7 @@ if TYPE_CHECKING:
 class LutrisApplication(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(
-            application_id="net.lutris.Lutris",
+            application_id=settings.APP_ID,
             flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
             register_session=True,
         )
@@ -92,7 +92,7 @@ class LutrisApplication(Gtk.Application):
         DOWNLOAD_QUEUE_COMPLETED.register(self.on_download_queue_completed)
 
         GLib.set_application_name(_("Lutris"))
-        GLib.set_prgname("net.lutris.Lutris")
+        GLib.set_prgname(settings.APP_ID)
         self.force_updates = False
         self.css_provider = Gtk.CssProvider.new()
         self.window: LutrisWindow | None = None

@@ -8,7 +8,7 @@ from typing import Any, TypeAlias
 
 from lutris import settings, sysoptions
 from lutris.runners import InvalidRunnerError, import_runner
-from lutris.util import extended_config, launch_string
+from lutris.util import extended_config, launch_string, super_config
 from lutris.util.flags.values import split_env
 from lutris.util.game_tools import split_prefix
 from lutris.util.log import logger
@@ -42,6 +42,7 @@ def duplicate_game_config(game_slug: str, source_config_id: str) -> str:
     src_path = os.path.join(settings.CONFIG_DIR, "games/%s.yml" % source_config_id)
     dest_path = os.path.join(settings.CONFIG_DIR, "games/%s.yml" % new_config_id)
     copyfile(src_path, dest_path)
+    super_config.duplicate(src_path, dest_path)
     extended_config.duplicate(source_config_id, new_config_id)
     return new_config_id
 
@@ -55,6 +56,7 @@ def rename_config(old_config_id: str, new_slug: str) -> str | None:
     dest_path = f"{settings.GAME_CONFIG_DIR}/{new_config_id}.yml"
     if os.path.exists(src_path):
         os.rename(src_path, dest_path)
+    super_config.rename(src_path, dest_path)
     extended_config.rename(old_config_id, new_config_id)
     return new_config_id
 
@@ -188,25 +190,37 @@ class LutrisConfig:
         self.runner_level: dict[str, Any] = {"system": {}, self.runner_slug: {}}
         self.system_level = {"system": {}}
         self.extended: dict[str, Any] = {}  # what Lutris has no option for, from a file of its own
+        # For each level, the fork's settings taken out of Lutris' own fields, and the field: see super_config
+        self.from_stock: dict[str, dict[str, str]] = {"system": {}, "runner": {}, "game": {}}
+        self.stock_values: dict[str, dict[str, Any]] = {"system": {}, "runner": {}, "game": {}}
         if self.game_config_path:
             self.game_level.update(read_yaml_from_file(self.game_config_path))
+            super_config.merge(self.game_level, super_config.load(self.game_config_path))
             self.extended = extended_config.load(self.game_config_id)
         if self.runner_config_path:
             self.runner_level.update(read_yaml_from_file(self.runner_config_path))
+            super_config.merge(self.runner_level, super_config.load(self.runner_config_path))
         self.system_level.update(read_yaml_from_file(self.system_config_path))
-        for level in (self.system_level, self.runner_level, self.game_level):
-            self._use_own_options(level.get("system"))
+        super_config.merge(self.system_level, super_config.load(self.system_config_path))
+        for name, level in (("system", self.system_level), ("runner", self.runner_level), ("game", self.game_level)):
+            self._use_own_options(level.get("system"), name)
 
         self.update_cascaded_config()
         self.update_raw_config()
 
-    def _use_own_options(self, system_config: dict[str, Any] | None) -> bool:
+    def _use_own_options(self, system_config: dict[str, Any] | None, level: str) -> bool:
         """'Environment variables' and 'Command prefix' are for what has no option of its own. Move the rest to
-        its option, so that each has one place and levels override each other. Returns whether there was any."""
+        its option, so that each has one place and levels override each other. Returns whether there was any.
+        Saving puts them back, so that Lutris itself keeps them."""
         if not system_config:
             return False
         options, env = split_env(system_config.get("env") or {}, self.runner_slug, self.level != "game")
         tools, prefix = split_prefix(launch_string.split(system_config.get("prefix_command") or ""))
+        self.mark_from_stock(options, super_config.ENV, level)
+        self.mark_from_stock(tools, super_config.PREFIX, level)
+        for key in tools:
+            if key in super_config.STOCK_TOOLS:
+                self.stock_values[level].setdefault(key, system_config.get(key, super_config.MISSING))
         if options:
             system_config["env"] = env
             if not env:
@@ -216,9 +230,15 @@ class LutrisConfig:
         system_config.update({**options, **tools})
         return bool(options or tools)
 
+    def mark_from_stock(self, keys: Iterable[str], field: str, level: str | None = None) -> None:
+        """Remember that these settings came out of one of Lutris' own fields, to go back there on saving"""
+        origins = self.from_stock[level or self.level]
+        stock_tools = super_config.STOCK_TOOLS if field == super_config.PREFIX else {}
+        origins.update({key: field for key in keys if super_config.is_own_key("system", key) or key in stock_tools})
+
     def use_own_options(self) -> bool:
         """Do that for what was typed since the configuration was loaded"""
-        changed = self._use_own_options(self.raw_system_config)
+        changed = self._use_own_options(self.raw_system_config, self.level)
         if changed:
             self.update_cascaded_config()
         return changed
@@ -292,6 +312,8 @@ class LutrisConfig:
         """Delete the configuration file from disk."""
         if self.game_config_id:
             extended_config.remove(self.game_config_id)
+        if self.game_config_path:
+            super_config.remove(self.game_config_path)
         if not self.game_config_path or not path_exists(self.game_config_path):
             logger.debug("No config file at %s", self.game_config_path)
             return
@@ -316,10 +338,12 @@ class LutrisConfig:
             config_path = self.game_config_path
         else:
             raise ValueError("Invalid config level '%s'" % self.level)
+        config, own = super_config.split(config, self.from_stock[self.level], self.stock_values[self.level])
         # Remove keys with no values from config before saving
         config = {key: value for key, value in config.items() if value}
         logger.debug("Saving %s config to %s", self, config_path)
         write_yaml_to_file(config, config_path)
+        super_config.save(config_path, own)
         if self.level == "game" and self.game_config_id:
             extended_config.save(self.game_config_id, self.extended)
         self.initialize_config()

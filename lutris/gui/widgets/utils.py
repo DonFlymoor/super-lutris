@@ -27,6 +27,14 @@ BANNER_SIZE = (184, 69)
 MEDIA_CACHE_INVALIDATED = NotificationSource()
 
 
+def get_app_icon_name() -> str:
+    """This fork's icon, or Lutris' when the fork's isn't installed, as when it runs from its source folder"""
+    theme = Gtk.IconTheme.get_default()
+    if theme and not theme.has_icon(settings.APP_ID) and theme.has_icon(settings.LUTRIS_APP_ID):
+        return settings.LUTRIS_APP_ID
+    return settings.APP_ID
+
+
 def get_application() -> "LutrisApplication | None":
     return cast("LutrisApplication", Gio.Application.get_default())
 
