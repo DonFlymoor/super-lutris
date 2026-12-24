@@ -1,0 +1,6 @@
+# makepkg output when run here
+/src/
+/pkg/
+/galaxy_blizzard_plugin/
+/*.diff
+/*.pkg.tar*

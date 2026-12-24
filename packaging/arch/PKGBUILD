@@ -1,14 +1,16 @@
 # super-lutris: Lutris 0.5.23 with the Flags, Game Tools, Launch arguments and ReShade tabs
 # https://github.com/DonFlymoor/super-lutris
 # Based on Arch's lutris 0.5.23-2 PKGBUILD by Filipe Laíns, Maxime Gauduin and Robin Candau.
-# It replaces the lutris package: both can't be installed at once.
+# It installs next to the lutris package and shares its configuration: the command is super-lutris, the
+# modules are in /usr/lib/super-lutris and the data in /usr/share/super-lutris. Settings that only the fork
+# has go into *.super.yml files next to Lutris' own, so Lutris keeps working with the same games.
 #
-# _ref is what gets built from GitHub: a release tag or a commit. The workflow in
-# .github/workflows/arch-package.yml sets _ref, pkgver and the checksum for each release.
+# It builds the commit checked out in the repository it is in: run makepkg in packaging/arch. Changes that
+# aren't committed are not in the package. .github/workflows/arch-package.yml builds it for each release.
 
 pkgname=super-lutris
-_ref=a8a74a810e8486562404f7ec70b3d41d1fde8f8a
-pkgver=0.5.23.r20.ga8a74a8
+_repo="$(realpath "${startdir:-$PWD}/../..")"
+pkgver=0.5.23
 pkgrel=1
 pkgdesc='Open Gaming Platform, with tabs for launch flags, game tools, launch arguments and ReShade (unofficial fork)'
 arch=(any)
@@ -80,22 +82,24 @@ optdepends=(
   'xorg-xgamma: Restore gamma on game exit'
   'umu-launcher: For running games through Proton'
 )
-provides=("lutris=${pkgver}")
-conflicts=(lutris)
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/DonFlymoor/super-lutris/archive/${_ref}.tar.gz"
-        "git+https://github.com/bartok765/galaxy_blizzard_plugin.git"
+_appid=io.github.DonFlymoor.SuperLutris
+source=("git+https://github.com/bartok765/galaxy_blizzard_plugin.git"
         # Fix startup crash, as in Arch's lutris package: https://github.com/lutris/lutris/issues/7029
         "lutris-7031-startup-crash.diff::https://github.com/lutris/lutris/commit/ba28f51c1381f107a60a2275bc49dab7adad0c4d.diff")
-sha256sums=('fed7a428e6d9bccda370edc8ecfd2169d9990cae6fa11a368037c94e1e51ad3d'
-            'SKIP'
+sha256sums=('SKIP'
             'f9111b57fa5ccd9b8c9398d57c9fd1ebd967036b341edde3795ebd1f20de451e')
 
-# GitHub names the archive's folder after the tag or commit: unpack it as ${pkgname}
-noextract=("${pkgname}-${pkgver}.tar.gz")
+pkgver() {
+  # The version in pyproject.toml, the number of commits and the commit: 0.5.23.r24.g0621ba3
+  local base
+  base="$(sed -n 's/^version = "\(.*\)"/\1/p' "${_repo}/pyproject.toml")"
+  printf '%s.r%s.g%s' "${base}" "$(git -C "${_repo}" rev-list --count HEAD)" "$(git -C "${_repo}" rev-parse --short HEAD)"
+}
 
 prepare() {
-  mkdir -p "${pkgname}"
-  bsdtar -xf "${pkgname}-${pkgver}.tar.gz" --strip-components 1 -C "${pkgname}"
+  rm -rf "${pkgname}"
+  mkdir "${pkgname}"
+  git -C "${_repo}" archive --format=tar HEAD | bsdtar -xf - -C "${pkgname}"
   cd "${pkgname}"
   patch -Np1 -i "${srcdir}/lutris-7031-startup-crash.diff"
 
@@ -106,7 +110,10 @@ prepare() {
 }
 
 build() {
-  arch-meson "${pkgname}" build
+  arch-meson "${pkgname}" build \
+    -Dpython.purelibdir="/usr/lib/${pkgname}" \
+    -Dpython.platlibdir="/usr/lib/${pkgname}" \
+    --localedir="share/${pkgname}/locale"
   meson compile -C build
 }
 
@@ -122,6 +129,26 @@ check() {
 
 package() {
   DESTDIR="${pkgdir}" meson install -C build
+
+  # Everything under names of its own, so that it doesn't clash with the lutris package
+  cd "${pkgdir}/usr"
+  mv bin/lutris "bin/${pkgname}"
+  mv share/lutris/* "share/${pkgname}/"  # next to the translations already there
+  rmdir share/lutris
+  mv share/man/man1/lutris.1 "share/man/man1/${pkgname}.1"
+  local icon
+  for icon in share/icons/hicolor/*/apps/net.lutris.Lutris.*; do
+    mv "${icon}" "${icon/net.lutris.Lutris/${_appid}}"
+  done
+  # Lutris' links (lutris:) and installer files (.lutris) stay Lutris'
+  rm -r share/mime share/icons/hicolor/*/mimetypes share/applications/net.lutris.Lutris1.desktop
+  sed -e "/^Name\[/d" -e "s/^Name=Lutris$/Name=Super Lutris/" -e "s/net\.lutris\.Lutris/${_appid}/g" \
+    -e "s/^Exec=lutris /Exec=${pkgname} /" -e "/^MimeType=/d" \
+    share/applications/net.lutris.Lutris.desktop > "share/applications/${_appid}.desktop"
+  rm share/applications/net.lutris.Lutris.desktop
+  sed -e "s/net\.lutris\.Lutris/${_appid}/g" -e "s|<name translatable=\"no\">Lutris</name>|<name translatable=\"no\">Super Lutris</name>|" \
+    share/metainfo/net.lutris.Lutris.metainfo.xml > "share/metainfo/${_appid}.metainfo.xml"
+  rm share/metainfo/net.lutris.Lutris.metainfo.xml
 }
 
 # vim: ts=2 sw=2 et:
