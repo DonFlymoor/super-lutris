@@ -99,7 +99,8 @@ pkgver() {
 prepare() {
   rm -rf "${pkgname}"
   mkdir "${pkgname}"
-  git -C "${_repo}" archive --format=tar HEAD | bsdtar -xf - -C "${pkgname}"
+  git -C "${_repo}" archive --format=tar -o "${srcdir}/${pkgname}.tar" HEAD  # fails here, not in a pipe
+  bsdtar -xf "${srcdir}/${pkgname}.tar" -C "${pkgname}"
   cd "${pkgname}"
   patch -Np1 -i "${srcdir}/lutris-7031-startup-crash.diff"
 

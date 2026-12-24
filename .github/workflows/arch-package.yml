@@ -45,7 +45,8 @@ jobs:
           # makepkg refuses to run as root
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
-          git config --system --add safe.directory "$GITHUB_WORKSPACE"  # the PKGBUILD reads this repository
+          # The PKGBUILD reads this repository, which belongs to another user than builder
+          git config --system --add safe.directory '*'
           chown -R builder packaging/arch
           cd packaging/arch
           sudo -u builder makepkg --syncdeps --noconfirm
